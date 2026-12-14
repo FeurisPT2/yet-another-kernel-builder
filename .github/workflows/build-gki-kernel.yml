@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       gki_version:
-        description: "Target Android GKI Kernel Version"
+        description: "Target Android GKI Kernel Version (use 'auto' when stock_boot_url is set)"
         required: true
         default: "android14-6.1"
         type: choice
         options:
+          - auto
           - android16-6.12
           - android15-6.6
           - android14-6.1
@@ -16,6 +17,11 @@ on:
           - android13-5.15
           - android13-5.10
           - android12-5.10
+      auto_match_kmi_branch:
+        description: "Auto-match AOSP monthly KMI branch from stock_boot_url header (fallback to -lts)"
+        required: false
+        default: true
+        type: boolean
       kernel_branch_override:
         description: "Optional AOSP kernel/common branch override (e.g. android14-6.1-2025-12)"
         required: false
@@ -148,6 +154,7 @@ jobs:
       TOOLCHAIN_DIR: ${{ github.workspace }}/toolchains/clang
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       GKI_VERSION: ${{ inputs.gki_version }}
+      AUTO_MATCH_KMI_BRANCH: ${{ inputs.auto_match_kmi_branch }}
       KERNEL_BRANCH_OVERRIDE: ${{ inputs.kernel_branch_override }}
       CLANG_OVERRIDE: ${{ inputs.clang_override }}
       ROOT_IMPL: ${{ inputs.root_impl }}
@@ -242,31 +249,35 @@ jobs:
               ;;
           esac
 
+      - name: Detect stock boot.img info & resolve GKI target
+        id: detect
+        run: |
+          chmod +x scripts/*.sh
+          bash scripts/detect_boot_info.sh
+
       - name: Cache AOSP Clang toolchain
         id: cache-clang
         uses: actions/cache@v4
         with:
           path: toolchains/clang
-          key: clang-${{ inputs.gki_version }}-${{ inputs.clang_override || 'default' }}
+          key: clang-${{ steps.detect.outputs.gki_version }}-${{ inputs.clang_override || 'default' }}
 
       - name: Setup AOSP Clang toolchain
-        run: |
-          chmod +x scripts/*.sh
-          bash scripts/setup_toolchain.sh
+        run: bash scripts/setup_toolchain.sh
 
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: .ccache
-          key: ccache-${{ inputs.gki_version }}-${{ inputs.root_impl }}-${{ inputs.feature_preset }}-${{ github.run_id }}
+          key: ccache-${{ steps.detect.outputs.gki_version }}-${{ inputs.root_impl }}-${{ inputs.feature_preset }}-${{ github.run_id }}
           restore-keys: |
-            ccache-${{ inputs.gki_version }}-${{ inputs.root_impl }}-${{ inputs.feature_preset }}-
-            ccache-${{ inputs.gki_version }}-${{ inputs.root_impl }}-
-            ccache-${{ inputs.gki_version }}-
+            ccache-${{ steps.detect.outputs.gki_version }}-${{ inputs.root_impl }}-${{ inputs.feature_preset }}-
+            ccache-${{ steps.detect.outputs.gki_version }}-${{ inputs.root_impl }}-
+            ccache-${{ steps.detect.outputs.gki_version }}-
 
       - name: Clone GKI kernel source
         run: |
-          BRANCH="${KERNEL_BRANCH_OVERRIDE:-${GKI_VERSION}-lts}"
+          BRANCH="${RESOLVED_KERNEL_BRANCH:-${KERNEL_BRANCH_OVERRIDE:-${GKI_VERSION}-lts}}"
           echo "[+] Cloning AOSP kernel/common branch: ${BRANCH}"
           git clone --depth=1 -b "$BRANCH" https://android.googlesource.com/kernel/common "$KERNEL_DIR"
 
@@ -288,7 +299,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gki-${{ inputs.gki_version }}-${{ inputs.root_impl }}-rejects-${{ github.run_number }}
+          name: gki-${{ steps.detect.outputs.gki_version }}-${{ inputs.root_impl }}-rejects-${{ github.run_number }}
           path: patch-rejects/
           if-no-files-found: ignore
 
@@ -343,7 +354,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: gki-${{ inputs.gki_version }}-${{ inputs.root_impl }}-${{ github.run_number }}
+          name: gki-${{ steps.detect.outputs.gki_version }}-${{ inputs.root_impl }}-${{ github.run_number }}
           path: out_dist/
           retention-days: 14
 
@@ -351,8 +362,8 @@ jobs:
         if: inputs.create_release == true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: gki-${{ inputs.gki_version }}-${{ inputs.root_impl }}-${{ github.run_number }}
-          name: "GKI ${{ inputs.gki_version }} (${{ inputs.root_impl }}) #${{ github.run_number }}"
+          tag_name: gki-${{ steps.detect.outputs.gki_version }}-${{ inputs.root_impl }}-${{ github.run_number }}
+          name: "GKI ${{ steps.detect.outputs.gki_version }} (${{ inputs.root_impl }}) #${{ github.run_number }}"
           body_path: out_dist/BUILD_INFO.md
           files: |
             out_dist/*.zip

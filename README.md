@@ -62,23 +62,51 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 
 ---
 
-## 4. Tra cứu `uname -r` & Flash trên Xiaomi (`init_boot`)
+## 4. Làm việc với `boot.img` (2 chế độ)
+
+### Cách 1: Chuyển nhanh `boot.img` → `AnyKernel3.zip` (~30 giây)
+Dùng workflow **Convert boot.img to AnyKernel3 (Fast + Optional KernelPatch)** (`.github/workflows/boot-to-anykernel3.yml`):
+- Truyền `boot_img_url` (link trực tiếp `boot.img` gốc hoặc GKI đã build sẵn).
+- Tự động giải nén `kernel` (`raw` / `gz` / `lz4`), đọc `uname -r`, đóng gói thành `WildKernels/AnyKernel3` (`gki-2.0`) `.zip` và xuất kèm `repacked-boot.img` (giữ nguyên header & kiểu nén gốc).
+- Tùy chọn vá nhị phân ngay vào `Image`:
+  - `patch_kernelpatch=true` + `kpatch_superkey`: vá **bmax121/KernelPatch** (dùng với **APatch / Aster / FolkPatch**).
+  - `patch_sukisu_kpm=true`: vá `patch_linux` để nạp `.kpm` trên SukiSU.
+
+### Cách 2: Tự nhận diện KMI từ `stock_boot_url` khi Build từ Source
+Trong workflow **Build GKI Kernel (Root + SUSFS + Stealth)**:
+- Chọn `gki_version = auto` và điền `stock_boot_url`.
+- `scripts/detect_boot_info.sh` sẽ tự đọc chuỗi `Linux version ...` và `os_patch_level` trong `boot.img` gốc, tự chọn đúng dòng GKI (`android14-6.1`, `android15-6.6`, ...) và (khi `auto_match_kmi_branch=true`) tự khớp nhánh KMI theo tháng (`android14-6.1-YYYY-MM`, fallback `-lts`).
+- Cuối build xuất ra đủ cả `*-AnyKernel3.zip` lẫn `*-stock-repacked-boot.img`.
+
+### So sánh: Vá KernelPatch (binary) vs Biên dịch từ Source (SUSFS + BBG)
+
+| Tiêu chí | Vá `KernelPatch` trên `boot.img` gốc | Compile từ Source (KernelSU / SukiSU + SUSFS + BBG) |
+| :--- | :--- | :--- |
+| **Thời gian chạy CI** | ~30 giây | ~15–25 phút |
+| **Độ khớp KMI / module hãng** | 100% giữ nguyên `Image` gốc của Xiaomi | Khớp theo nhánh AOSP KMI + xóa `abi_gki_protected_exports_*` |
+| **Hỗ trợ Root & KPM** | Có (**APatch / Aster / FolkPatch**, nạp `.kpm`, inline/syscall hook) | Có đầy đủ (**SukiSU-Nova / KernelSU-Next / 13 fork**, hỗ trợ KPM ở SukiSU/KazeSU) |
+| **SUSFS & Baseband-guard** | **Không** (do chỉ vá nhị phân `Image`, không sửa source VFS/LSM) | **Có đầy đủ** (`SUSFS`, `Baseband-guard`, `fake_config`, `hide_adb_jdwp_sockets`...) |
+| **Phù hợp với** | Cần root nhanh + giữ nguyên 100% kernel hãng, hoặc dùng `.kpm` | Cần **ẩn root tối đa** cho app Ngân hàng VN, VNeID, Play Integrity |
+
+---
+
+## 5. Tra cứu `uname -r` & Flash trên Xiaomi (`init_boot`)
 
 1. Kiểm tra phiên bản kernel hiện tại của máy Xiaomi qua ADB hoặc *Cài đặt → Giới thiệu điện thoại → Phiên bản Kernel*:
    ```bash
    adb shell uname -r
    ```
-   - Ví dụ `6.1.75-android14-11-...` → chọn `gki_version = android14-6.1` (hoặc đặt `kernel_branch_override = android14-6.1-2024-04` nếu muốn khớp đúng sublevel `.75`).
+   - Ví dụ `6.1.75-android14-11-...` → chọn `gki_version = android14-6.1` (hoặc đặt `gki_version = auto` kèm `stock_boot_url`).
    - Ví dụ `6.6.30-android15-8-...` → chọn `gki_version = android15-6.6`.
    - Ví dụ `5.15.148-android13-8-...` → chọn `gki_version = android13-5.15`.
 2. **Cách flash an toàn trên máy có `init_boot`**:
    - **Ưu tiên 1 (`*-AnyKernel3.zip`)**: Dùng `WildKernels/AnyKernel3` (`gki-2.0`), flash qua TWRP/OrangeFox hoặc app Kernel Manager — tự giữ nguyên header/cấu trúc `boot` gốc của Xiaomi.
-   - **Ưu tiên 2 (`*-stock-repacked-boot.img`)**: Dán link tải trực tiếp `boot.img` gốc của máy vào `stock_boot_url`; workflow tự giải nén và đóng gói lại bằng Python chuẩn AOSP (`unpack_bootimg.py` + `mkbootimg.py`), giữ nguyên hoàn toàn ramdisk/header/nén gốc rồi flash bằng `fastboot flash boot <file>.img`.
+   - **Ưu tiên 2 (`*-stock-repacked-boot.img` / `*-repacked-boot.img`)**: Tự giải nén và đóng gói lại bằng Python chuẩn AOSP (`unpack_bootimg.py` + `mkbootimg.py`), giữ nguyên hoàn toàn ramdisk/header/nén gốc rồi flash bằng `fastboot flash boot <file>.img`.
    - **Lưu ý**: Kernel GKI nằm ở phân vùng **`boot`** (`boot_a`/`boot_b`), **không** flash `boot.img` đè lên phân vùng `init_boot`! Luôn giữ sẵn `boot.img` gốc của ROM để cứu máy qua `fastboot flash boot stock_boot.img` nếu cần.
 
 ---
 
-## 5. Đẩy lên GitHub & Chạy Workflow
+## 6. Đẩy lên GitHub & Chạy Workflow
 
 ```bash
 git init
@@ -89,6 +117,6 @@ git remote add origin https://github.com/<username>/<repo>.git
 git push -u origin main
 ```
 
-Sau khi push, vào tab **Actions → Build GKI Kernel (Root + SUSFS + Stealth) → Run workflow**, chọn cấu hình phù hợp và tải kết quả ở **Artifacts** hoặc **Releases**.
+Sau khi push, vào tab **Actions** trên GitHub, chọn **Build GKI Kernel (Root + SUSFS + Stealth)** hoặc **Convert boot.img to AnyKernel3 (Fast + Optional KernelPatch)** → **Run workflow**, điền cấu hình và tải kết quả ở **Artifacts** hoặc **Releases**.
 
 > **Ghi chú Antigravity Skills**: `find-skills` và bộ `ponytail` được cài trong `.agents/skills/`; plugin **Superpowers** cài từ Antigravity Marketplace.

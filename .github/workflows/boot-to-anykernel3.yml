@@ -1,0 +1,116 @@
+name: Convert boot.img to AnyKernel3 (Fast + Optional KernelPatch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      boot_img_url:
+        description: "Direct download URL to boot.img (stock or GKI)"
+        required: true
+        type: string
+      patch_kernelpatch:
+        description: "Patch kernel Image with bmax121/KernelPatch (APatch / Aster / FolkPatch)"
+        required: false
+        default: false
+        type: boolean
+      kpatch_superkey:
+        description: "SuperKey for KernelPatch (required when patch_kernelpatch=true)"
+        required: false
+        default: ""
+        type: string
+      patch_sukisu_kpm:
+        description: "Patch kernel Image with SukiSU patch_linux (KPM)"
+        required: false
+        default: false
+        type: boolean
+      custom_kpm_urls:
+        description: "Optional comma/space-separated URLs of .kpm modules to bundle"
+        required: false
+        default: ""
+        type: string
+      anykernel_banner:
+        description: "Optional custom kernel.string banner inside AnyKernel3"
+        required: false
+        default: ""
+        type: string
+      output_repacked_boot:
+        description: "Also output repacked boot.img preserving original header & compression"
+        required: false
+        default: true
+        type: boolean
+      output_name_prefix:
+        description: "Optional output filename prefix (auto-generated from uname if empty)"
+        required: false
+        default: ""
+        type: string
+      create_release:
+        description: "Publish artifacts to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    name: Convert boot.img to AnyKernel3
+    runs-on: ubuntu-24.04
+
+    env:
+      WORKDIR: ${{ github.workspace }}
+      DIST_DIR: ${{ github.workspace }}/out_dist
+      BOOT_IMG_URL: ${{ inputs.boot_img_url }}
+      PATCH_KERNELPATCH: ${{ inputs.patch_kernelpatch }}
+      KPATCH_SUPERKEY: ${{ inputs.kpatch_superkey }}
+      PATCH_SUKISU_KPM: ${{ inputs.patch_sukisu_kpm }}
+      CUSTOM_KPM_URLS: ${{ inputs.custom_kpm_urls }}
+      ANYKERNEL_BANNER: ${{ inputs.anykernel_banner }}
+      OUTPUT_REPACKED_BOOT: ${{ inputs.output_repacked_boot }}
+      OUTPUT_NAME_PREFIX: ${{ inputs.output_name_prefix }}
+
+    steps:
+      - name: Mask sensitive inputs
+        run: |
+          if [[ -n "${KPATCH_SUPERKEY:-}" ]]; then
+            echo "::add-mask::${KPATCH_SUPERKEY}"
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install minimal tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl git gzip lz4 python3 zip
+
+      - name: Unpack, patch, and package AnyKernel3
+        run: |
+          chmod +x scripts/*.sh
+          bash scripts/boot_to_anykernel3.sh
+
+      - name: Publish conversion summary
+        run: |
+          if [[ -f "${DIST_DIR}/BUILD_INFO.md" ]]; then
+            cat "${DIST_DIR}/BUILD_INFO.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ak3-boot-${{ github.run_number }}
+          path: out_dist/
+          retention-days: 14
+
+      - name: Create GitHub Release
+        if: inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ak3-boot-${{ github.run_number }}
+          name: "AnyKernel3 from boot.img #${{ github.run_number }}"
+          body_path: out_dist/BUILD_INFO.md
+          files: |
+            out_dist/*.zip
+            out_dist/*.img
+            out_dist/*.kpm
+            out_dist/SHA256SUMS.txt
+            out_dist/BUILD_INFO.md

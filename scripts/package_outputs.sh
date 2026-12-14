@@ -183,7 +183,17 @@ if [[ -n "$STOCK_BOOT_URL" ]]; then
   REPACK_DIR="${PKG_DIR}/repack"
   UNPACK_DIR="${REPACK_DIR}/unpacked"
   mkdir -p "$REPACK_DIR" "$UNPACK_DIR"
-  if curl -fL --retry 3 --retry-delay 3 "$STOCK_BOOT_URL" -o "${REPACK_DIR}/stock_boot.img"; then
+  HAVE_STOCK_BOOT="false"
+  if [[ -s "${WORKDIR}/stock_boot.img" ]]; then
+    cp -f "${WORKDIR}/stock_boot.img" "${REPACK_DIR}/stock_boot.img"
+    HAVE_STOCK_BOOT="true"
+  elif curl -fL --retry 3 --retry-delay 3 "$STOCK_BOOT_URL" -o "${REPACK_DIR}/stock_boot.img"; then
+    HAVE_STOCK_BOOT="true"
+  else
+    echo "[WARN] Failed to download STOCK_BOOT_URL (${STOCK_BOOT_URL}); skipping stock boot repack."
+  fi
+
+  if [[ "$HAVE_STOCK_BOOT" == "true" ]]; then
     python3 - "$MKBOOTIMG_DIR" "${REPACK_DIR}/stock_boot.img" "$UNPACK_DIR" "$PKG_DIR" "${DIST_DIR}/${ARTIFACT_PREFIX}-stock-repacked-boot.img" <<'PYEOF'
 import os
 import shutil
@@ -235,8 +245,6 @@ cmd = [sys.executable, mkbootimg_py, *filtered_args, "--output", out_img]
 subprocess.run(cmd, check=True)
 print(f"[+] Repacked stock boot.img -> {out_img}")
 PYEOF
-  else
-    echo "[WARN] Failed to download STOCK_BOOT_URL (${STOCK_BOOT_URL}); skipping stock boot repack."
   fi
 fi
 
@@ -280,11 +288,25 @@ if [[ -f "${WORKDIR}/versions.env" ]]; then
   source "${WORKDIR}/versions.env"
 fi
 
+DETECTED_UNAME=""
+DETECTED_COMPRESSION=""
+DETECTED_OS_PATCH_LEVEL=""
+if [[ -f "${WORKDIR}/boot_detect.env" ]]; then
+  # shellcheck disable=SC1090
+  source "${WORKDIR}/boot_detect.env"
+fi
+
+STOCK_DETECT_LINE=""
+if [[ -n "${DETECTED_UNAME:-}" ]]; then
+  STOCK_DETECT_LINE="- **Detected Stock Kernel**: \`${DETECTED_UNAME}\` (compression: \`${DETECTED_COMPRESSION:-unknown}\`, patch level: \`${DETECTED_OS_PATCH_LEVEL:-unknown}\`)"
+fi
+
 cat > "${DIST_DIR}/BUILD_INFO.md" <<EOF
 # GKI Kernel Build Report
 
 - **GKI Version**: \`${GKI_VERSION}\`
 - **Kernel Release**: \`${KERNEL_RELEASE}\`
+${STOCK_DETECT_LINE}
 - **Feature Preset**: \`${FEATURE_PRESET}\`
 - **Root Implementation**: \`${ROOT_IMPL}\` (\`${ROOT_REPO}\` @ \`${ROOT_BRANCH}\`)
 - **Native SUSFS in Root**: \`${NATIVE_SUSFS}\`
