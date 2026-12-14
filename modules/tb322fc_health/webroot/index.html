@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>TB322FC · Kernel Health</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <small>TB322FC</small>
+        <h1>Kernel Health</h1>
+      </div>
+      <button id="refresh">Kiểm tra lại</button>
+    </header>
+    <p id="kernel"></p>
+    <p id="message" role="status">Đang đọc dữ liệu…</p>
+    <details id="rating" hidden>
+      <summary>
+        <div id="dial"><strong id="points">—</strong><span>/100</span></div>
+        <div class="rating-info">
+          <h2>Điểm ổn định</h2>
+          <p id="verdict"></p>
+          <p id="coverage"></p>
+          <b>Chi tiết điểm</b>
+        </div>
+      </summary>
+      <div id="breakdown"></div>
+      <p class="detail">Dùng lý do khởi động và tối đa 72 mẫu gần nhất trong phiên. Cần ít nhất 3 mẫu đọc được log kernel và chiếm tối thiểu một nửa số mẫu. Mỗi nhóm lỗi chỉ bị trừ một lần. Điểm quy về thang 100 theo trọng số các mục có dữ liệu.</p>
+    </details>
+    <section id="summary" hidden>
+      <div id="metrics"></div>
+      <div class="plot">
+        <div class="row">
+          <h2 id="chartTitle">Nhiệt độ pin</h2>
+          <select id="metric" aria-label="Chỉ số trên biểu đồ">
+            <option value="battery_C">Nhiệt độ</option>
+            <option value="battery">Pin</option>
+            <option value="mem_available_MiB">RAM</option>
+          </select>
+        </div>
+        <p id="range"></p>
+        <canvas id="chart" role="img"></canvas>
+        <div class="row" id="times"><span id="start"></span><span id="end"></span></div>
+      </div>
+    </section>
+    <nav aria-label="Nội dung">
+      <button aria-pressed="true" id="showLog">Nhật ký</button>
+      <button aria-pressed="false" id="showChecks">Tính năng</button>
+    </nav>
+    <section id="logs">
+      <div class="row">
+        <h2 id="total">Nhật ký</h2>
+        <select id="filter" aria-label="Lọc nhật ký">
+          <option value="all">Tất cả</option>
+          <option value="warnings">Cảnh báo</option>
+          <option value="BOOT">Khởi động</option>
+          <option value="FEATURES">Tính năng</option>
+        </select>
+      </div>
+      <p>Hiển thị tối đa 300 bản ghi gần nhất. Chạm vào một dòng để xem chi tiết.</p>
+      <div id="entries"></div>
+      <button id="more" hidden>Xem thêm</button>
+    </section>
+    <section id="checks" hidden>
+      <h2>Kiểm tra kernel</h2>
+      <p id="checkedAt"></p>
+      <p>“Tích hợp” và “Dạng module” mô tả cấu hình khi biên dịch. Dòng bên dưới cho biết trạng thái đọc được trên máy.</p>
+      <div id="features"></div>
+    </section>
+  </main>
+</body>
+</html>

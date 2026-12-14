@@ -15,14 +15,14 @@ emit_outputs() {
   local detected_patch_level="$5"
   local detected_gki="$6"
 
-  cat > "${WORKDIR}/boot_detect.env" <<EOF
-DETECTED_UNAME=${detected_uname}
-DETECTED_COMPRESSION=${detected_comp}
-DETECTED_GKI_VERSION=${detected_gki}
-DETECTED_OS_PATCH_LEVEL=${detected_patch_level}
-RESOLVED_GKI_VERSION=${resolved_gki}
-RESOLVED_KERNEL_BRANCH=${resolved_branch}
-EOF
+  {
+    printf '%s=%q\n' "DETECTED_UNAME" "$detected_uname"
+    printf '%s=%q\n' "DETECTED_COMPRESSION" "$detected_comp"
+    printf '%s=%q\n' "DETECTED_GKI_VERSION" "$detected_gki"
+    printf '%s=%q\n' "DETECTED_OS_PATCH_LEVEL" "$detected_patch_level"
+    printf '%s=%q\n' "RESOLVED_GKI_VERSION" "$resolved_gki"
+    printf '%s=%q\n' "RESOLVED_KERNEL_BRANCH" "$resolved_branch"
+  } > "${WORKDIR}/boot_detect.env"
 
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     {
@@ -87,6 +87,9 @@ if [[ "$MAGIC_HEX" == 1f8b* ]]; then
 elif [[ "$MAGIC_HEX" == "02214c18" ]]; then
   DETECTED_COMPRESSION="lz4"
   lz4 -dc "$KERNEL_BIN" > "$RAW_KERNEL"
+elif [[ "$MAGIC_HEX" == "04224d18" ]]; then
+  DETECTED_COMPRESSION="lz4-frame"
+  lz4 -dc "$KERNEL_BIN" > "$RAW_KERNEL"
 else
   DETECTED_COMPRESSION="raw"
   cp -f "$KERNEL_BIN" "$RAW_KERNEL"
@@ -97,9 +100,9 @@ import re
 import sys
 
 data = open(sys.argv[1], "rb").read()
-m = re.search(rb"Linux version ((\d+\.\d+)\.\d+-(android\d+)[^\x00\r\n ]*)", data)
+m = re.search(rb"Linux version ((\d+\.\d+)\.\d+-(android\d+)[A-Za-z0-9._+-]*)", data)
 if not m:
-    print("||")
+    print("|")
 else:
     uname = m.group(1).decode("utf-8", errors="replace")
     kver = m.group(2).decode("utf-8", errors="replace")
@@ -133,7 +136,7 @@ if [[ -n "$KERNEL_BRANCH_OVERRIDE" ]]; then
 elif [[ "$AUTO_MATCH_KMI_BRANCH" == "true" && "${DETECTED_OS_PATCH_LEVEL:-}" =~ ^[0-9]{4}-[0-9]{2}$ ]]; then
   CANDIDATE_BRANCH="${RESOLVED_GKI_VERSION}-${DETECTED_OS_PATCH_LEVEL}"
   echo "[+] Checking AOSP KMI branch: ${CANDIDATE_BRANCH}..."
-  if git ls-remote --heads https://android.googlesource.com/kernel/common "$CANDIDATE_BRANCH" | grep -q .; then
+  if git ls-remote --exit-code --heads https://android.googlesource.com/kernel/common "refs/heads/${CANDIDATE_BRANCH}" >/dev/null; then
     RESOLVED_KERNEL_BRANCH="$CANDIDATE_BRANCH"
   else
     echo "[WARN] Branch ${CANDIDATE_BRANCH} not found on AOSP; falling back to ${RESOLVED_GKI_VERSION}-lts"

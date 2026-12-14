@@ -53,22 +53,75 @@ else
   KERNEL_RELEASE="$GKI_VERSION"
 fi
 
+KERNEL_SUFFIX="${KERNEL_SUFFIX:-}"
+if [[ -n "$KERNEL_SUFFIX" && ! "$KERNEL_SUFFIX" =~ ^[A-Za-z0-9._+-]*$ ]]; then
+  echo "[ERROR] Invalid KERNEL_SUFFIX '${KERNEL_SUFFIX}'. Allowed characters: A-Za-z0-9._+-" >&2
+  exit 1
+fi
+
+cfg_is_yes() {
+  local sym="$1"
+  [[ -f "${OUT_DIR}/.config" ]] && grep -qxE "${sym}=y" "${OUT_DIR}/.config"
+}
+
+EFF_SUSFS="false"
+[[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]] && EFF_SUSFS="true"
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  cfg_is_yes CONFIG_KSU_SUSFS || EFF_SUSFS="false"
+fi
+
+EFF_KPM="false"
+[[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]] && EFF_KPM="true"
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  cfg_is_yes CONFIG_KPM || EFF_KPM="false"
+fi
+
+EFF_BBG="$ENABLE_BBG"
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  cfg_is_yes CONFIG_BBG && EFF_BBG="true" || EFF_BBG="false"
+fi
+
+EFF_NOMOUNT="$ENABLE_NOMOUNT"
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  cfg_is_yes CONFIG_NOMOUNT && EFF_NOMOUNT="true" || EFF_NOMOUNT="false"
+fi
+
+EFF_LZ4KD="$ENABLE_LZ4KD"
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  cfg_is_yes CONFIG_CRYPTO_LZ4KD && EFF_LZ4KD="true" || EFF_LZ4KD="false"
+fi
+
+EFF_BBR="$ENABLE_BBR"
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  cfg_is_yes CONFIG_DEFAULT_BBR && EFF_BBR="true" || EFF_BBR="false"
+fi
+
+EFF_NTSYNC="false"
+if [[ "$EXTRA_PACKS" == *"ntsync"* ]]; then
+  if [[ -f "${OUT_DIR}/.config" ]]; then
+    cfg_is_yes CONFIG_NTSYNC && EFF_NTSYNC="true"
+  else
+    EFF_NTSYNC="true"
+  fi
+fi
+
+EFF_DROIDSPACES="false"
+if [[ "$EXTRA_PACKS" == *"droidspaces"* ]]; then
+  EFF_DROIDSPACES="true"
+fi
+
 # Build artifact filename prefix
 ARTIFACT_PREFIX="${ARTIFACT_TAG_PREFIX}-${GKI_VERSION}-${KERNEL_RELEASE}-${ROOT_IMPL}"
-if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
-  ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-SUSFS"
-fi
-if [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]]; then
-  ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KPM"
-fi
+[[ "$EFF_SUSFS" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-SUSFS"
+[[ "$EFF_KPM" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KPM"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KP"
-[[ "$ENABLE_BBG" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-BBG"
-[[ "$ENABLE_NOMOUNT" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NM"
+[[ "$EFF_BBG" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-BBG"
+[[ "$EFF_NOMOUNT" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NM"
 [[ "$ENABLE_STEALTH_PATCHES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-STEALTH"
-[[ "$ENABLE_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
+[[ "$EFF_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
 [[ "$EXTRA_PACKS" == *"net"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NET"
-[[ "$EXTRA_PACKS" == *"ntsync"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NTSYNC"
-[[ "$EXTRA_PACKS" == *"droidspaces"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-DS"
+[[ "$EFF_NTSYNC" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NTSYNC"
+[[ "$EFF_DROIDSPACES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-DS"
 
 # 1. Binary kernel image patching (requires raw Image)
 if [[ "$IMAGE_BASENAME" == "Image" ]]; then
@@ -95,7 +148,7 @@ if [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
   fi
   mv -f "${PKG_DIR}/oImage" "${PKG_DIR}/Image"
   echo "[+] KernelPatch applied successfully."
-elif [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]]; then
+elif [[ "$EFF_KPM" == "true" ]]; then
   echo "[+] Patching Image with SukiSU patch_linux (KPM)..."
   PATCH_LINUX_BIN="${PKG_DIR}/patch_linux"
   if ! curl -fL --retry 3 --retry-delay 3 \
@@ -118,11 +171,12 @@ elif [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMP
 fi
 
 # 2. Compressed kernel images
-echo "[+] Generating Image.gz and Image.lz4..."
+echo "[+] Generating Image.gz, Image.lz4 (legacy), and Image.lz4-frame..."
 (
   cd "$PKG_DIR"
   gzip -9 -k -f Image
   lz4 -l -12 --favor-decSpeed -f Image Image.lz4
+  lz4 -12 --favor-decSpeed -f Image Image.lz4-frame
 )
 else
   echo "[WARN] Compiled output is ${IMAGE_BASENAME} (not raw Image); skipping KernelPatch/KPM/boot.img compression."
@@ -148,14 +202,14 @@ cp -r "$AK3_CACHE" "$AK3_DIR"
 rm -rf "${AK3_DIR}/.git"
 
 KERNEL_STR="${ARTIFACT_TAG_PREFIX} ${KERNEL_RELEASE} (${ROOT_IMPL}"
-[[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+SUSFS"
-[[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]] && KERNEL_STR="${KERNEL_STR}+KPM"
+[[ "$EFF_SUSFS" == "true" ]] && KERNEL_STR="${KERNEL_STR}+SUSFS"
+[[ "$EFF_KPM" == "true" ]] && KERNEL_STR="${KERNEL_STR}+KPM"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+KP"
-[[ "$ENABLE_BBG" == "true" ]] && KERNEL_STR="${KERNEL_STR}+BBG"
-[[ "$ENABLE_NOMOUNT" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NM"
+[[ "$EFF_BBG" == "true" ]] && KERNEL_STR="${KERNEL_STR}+BBG"
+[[ "$EFF_NOMOUNT" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NM"
 [[ "$EXTRA_PACKS" == *"net"* ]] && KERNEL_STR="${KERNEL_STR}+NET"
-[[ "$EXTRA_PACKS" == *"ntsync"* ]] && KERNEL_STR="${KERNEL_STR}+NTSYNC"
-[[ "$EXTRA_PACKS" == *"droidspaces"* ]] && KERNEL_STR="${KERNEL_STR}+DS"
+[[ "$EFF_NTSYNC" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NTSYNC"
+[[ "$EFF_DROIDSPACES" == "true" ]] && KERNEL_STR="${KERNEL_STR}+DS"
 KERNEL_STR="${KERNEL_STR})"
 
 if [[ -z "$ANYKERNEL_URL" ]]; then
@@ -220,9 +274,20 @@ ui_print " "
 AK3EOF
 fi
 
-if grep -q '^kernel\.string=' "${AK3_DIR}/anykernel.sh"; then
-  sed -i "s|^kernel\.string=.*|kernel.string=${KERNEL_STR}|" "${AK3_DIR}/anykernel.sh"
-fi
+KERNEL_STR="$KERNEL_STR" AK3_SH="${AK3_DIR}/anykernel.sh" python3 - <<'PYEOF'
+import os, pathlib
+
+p = pathlib.Path(os.environ["AK3_SH"])
+kstr = os.environ["KERNEL_STR"].replace("'", "").replace("\r", "").replace("\n", "")
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+out = []
+for line in lines:
+    if line.startswith("kernel.string="):
+        out.append(f"kernel.string={kstr}\n")
+    else:
+        out.append(line)
+p.write_text("".join(out), encoding="utf-8")
+PYEOF
 cp -f "${PKG_DIR}/${IMAGE_BASENAME}" "${AK3_DIR}/${IMAGE_BASENAME}"
 (
   cd "$AK3_DIR"
@@ -300,7 +365,10 @@ res = subprocess.run(
     check=True,
     stdout=subprocess.PIPE,
 )
-raw_args = [a for a in res.stdout.decode("utf-8").split("\0") if a != ""]
+text = res.stdout.decode("utf-8")
+if text.endswith("\0"):
+    text = text[:-1]
+raw_args = text.split("\0") if text else []
 
 stock_kernel = os.path.join(unpack_dir, "kernel")
 if not os.path.exists(stock_kernel):
@@ -315,6 +383,9 @@ if magic.startswith(b"\x1f\x8b"):
 elif magic == b"\x02\x21\x4c\x18":
     replacement = os.path.join(pkg_dir, "Image.lz4")
     print("[+] Detected lz4-legacy stock kernel -> replacing with Image.lz4")
+elif magic == b"\x04\x22\x4d\x18":
+    replacement = os.path.join(pkg_dir, "Image.lz4-frame")
+    print("[+] Detected lz4-frame stock kernel -> replacing with Image.lz4-frame")
 else:
     replacement = os.path.join(pkg_dir, "Image")
     print("[+] Detected raw/uncompressed stock kernel -> replacing with Image")
@@ -345,17 +416,19 @@ fi
 # 6. Optional custom .kpm modules
 if [[ -n "$CUSTOM_KPM_URLS" ]]; then
   echo "[+] Downloading custom KPM modules..."
-  KPM_DIR="${DIST_DIR}/kpm"
-  mkdir -p "$KPM_DIR"
-  for raw_url in ${CUSTOM_KPM_URLS//,/ }; do
-    url="$(echo "$raw_url" | xargs)"
+  while IFS= read -r url; do
+    url="${url#"${url%%[![:space:]]*}"}"
+    url="${url%"${url##*[![:space:]]}"}"
     [[ -z "$url" ]] && continue
     fname="$(basename "${url%%\?*}")"
+    fname="${fname//[^A-Za-z0-9._-]/_}"
+    [[ -z "$fname" ]] && fname="custom.kpm"
     [[ "$fname" != *.kpm ]] && fname="${fname}.kpm"
     echo "[+] Fetching KPM module: ${url} -> ${fname}"
-    curl -fL --retry 3 --retry-delay 3 "$url" -o "${KPM_DIR}/${fname}"
-    cp -f "${KPM_DIR}/${fname}" "${DIST_DIR}/${fname}"
-  done
+    tmp_kpm="${PKG_DIR}/${fname}.tmp"
+    curl -fL --retry 3 --retry-delay 3 "$url" -o "$tmp_kpm"
+    mv -f "$tmp_kpm" "${DIST_DIR}/${fname}"
+  done < <(printf '%s\n' "$CUSTOM_KPM_URLS" | tr ', \t\r' '\n')
 fi
 
 # 6b. Optional companion packages (NoMount-Suite built-in module + Root Manager APK)
@@ -428,7 +501,7 @@ for rel in candidates:
             chosen_tag = rel.get("tag_name", "unknown")
             break
     elif mode == "manager_apk":
-        apks = [a for a in assets if a["name"].lower().endswith(".apk")]
+        apks = [a for a in assets if a["name"].lower().endswith(".apk") and score_apk(a["name"]) > -100]
         if apks:
             chosen = max(apks, key=lambda a: (score_apk(a["name"]), a["name"]))
             chosen_tag = rel.get("tag_name", "unknown")
@@ -441,12 +514,21 @@ print(f"{chosen['name']}\t{chosen['browser_download_url']}\t{chosen_tag}")
 PY
 )" || return 1
 
-  local asset_name download_url asset_tag
+  local asset_name download_url asset_tag tmp_asset
   IFS=$'\t' read -r asset_name download_url asset_tag <<< "$meta"
   [[ -n "$asset_name" && -n "$download_url" ]] || return 1
+  asset_name="$(basename "$asset_name")"
+  tmp_asset="${PKG_DIR}/${asset_name}.tmp"
   echo "[+] Downloading ${asset_name} (${repo} @ ${asset_tag})..." >&2
-  curl -fL --retry 3 --retry-delay 3 "$download_url" -o "${out_dir}/${asset_name}" >&2 || return 1
-  [[ -s "${out_dir}/${asset_name}" ]] || return 1
+  if ! curl -fL --retry 3 --retry-delay 3 "$download_url" -o "$tmp_asset" >&2; then
+    rm -f "$tmp_asset"
+    return 1
+  fi
+  if [[ ! -s "$tmp_asset" ]]; then
+    rm -f "$tmp_asset"
+    return 1
+  fi
+  mv -f "$tmp_asset" "${out_dir}/${asset_name}"
   printf '%s (%s @ %s)\n' "$asset_name" "$repo" "$asset_tag"
 }
 
@@ -494,7 +576,7 @@ cp -f "${OUT_DIR}/.config" "${DIST_DIR}/${ARTIFACT_PREFIX}.config"
 # 8. Generate SHA256SUMS.txt & BUILD_INFO.md
 (
   cd "$DIST_DIR"
-  find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+  find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt
 )
 
 KERNEL_COMMIT="unknown"
@@ -508,18 +590,55 @@ WILD_PATCHES_COMMIT="unknown"
 BBG_COMMIT="unknown"
 NOMOUNT_COMMIT="unknown"
 DROIDSPACES_COMMIT="unknown"
-if [[ -f "${WORKDIR}/versions.env" ]]; then
-  # shellcheck disable=SC1090
-  source "${WORKDIR}/versions.env"
-fi
-
 DETECTED_UNAME=""
 DETECTED_COMPRESSION=""
 DETECTED_OS_PATCH_LEVEL=""
-if [[ -f "${WORKDIR}/boot_detect.env" ]]; then
-  # shellcheck disable=SC1090
-  source "${WORKDIR}/boot_detect.env"
-fi
+
+load_safe_env() {
+  local env_file="$1"
+  [[ -f "$env_file" ]] || return 0
+  while IFS= read -r -d '' k && IFS= read -r -d '' v; do
+    case "$k" in
+      KERNEL_COMMIT) KERNEL_COMMIT="$v" ;;
+      ROOT_REPO) ROOT_REPO="$v" ;;
+      ROOT_BRANCH) ROOT_BRANCH="$v" ;;
+      ROOT_COMMIT) ROOT_COMMIT="$v" ;;
+      NATIVE_SUSFS) NATIVE_SUSFS="$v" ;;
+      SUSFS_COMMIT) SUSFS_COMMIT="$v" ;;
+      SUKISU_PATCH_COMMIT) SUKISU_PATCH_COMMIT="$v" ;;
+      WILD_PATCHES_COMMIT) WILD_PATCHES_COMMIT="$v" ;;
+      BBG_COMMIT) BBG_COMMIT="$v" ;;
+      NOMOUNT_COMMIT) NOMOUNT_COMMIT="$v" ;;
+      DROIDSPACES_COMMIT) DROIDSPACES_COMMIT="$v" ;;
+      DETECTED_UNAME) DETECTED_UNAME="$v" ;;
+      DETECTED_COMPRESSION) DETECTED_COMPRESSION="$v" ;;
+      DETECTED_OS_PATCH_LEVEL) DETECTED_OS_PATCH_LEVEL="$v" ;;
+    esac
+  done < <(ENV_PATH="$env_file" python3 - <<'PYEOF'
+import os, pathlib, shlex, sys
+
+p = pathlib.Path(os.environ["ENV_PATH"])
+for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    k = k.strip()
+    if not k.isidentifier():
+        continue
+    try:
+        parts = shlex.split(v)
+        val = parts[0] if len(parts) == 1 else v.strip()
+    except ValueError:
+        val = v.strip()
+    val = val.replace("\r", "").replace("\n", "")
+    sys.stdout.buffer.write(k.encode("utf-8") + b"\x00" + val.encode("utf-8") + b"\x00")
+PYEOF
+)
+}
+
+load_safe_env "${WORKDIR}/versions.env"
+load_safe_env "${WORKDIR}/boot_detect.env"
 
 STOCK_DETECT_LINE=""
 if [[ -n "${DETECTED_UNAME:-}" ]]; then
@@ -541,14 +660,14 @@ ${STOCK_DETECT_LINE}
 - **Feature Preset**: \`${FEATURE_PRESET}\`
 - **Root Implementation**: \`${ROOT_IMPL}\` (\`${ROOT_REPO}\` @ \`${ROOT_BRANCH}\`)
 - **Native SUSFS in Root**: \`${NATIVE_SUSFS}\`
-- **SUSFS**: \`${ENABLE_SUSFS}\`
-- **KPM (patch_linux)**: \`${ENABLE_KPM}\`
-- **Baseband-guard**: \`${ENABLE_BBG}\`
-- **NoMount-Suite (CONFIG_NOMOUNT)**: \`${ENABLE_NOMOUNT}\`
+- **SUSFS**: \`${EFF_SUSFS}\`
+- **KPM (patch_linux)**: \`${EFF_KPM}\`
+- **Baseband-guard**: \`${EFF_BBG}\`
+- **NoMount-Suite (CONFIG_NOMOUNT)**: \`${EFF_NOMOUNT}\`
 - **Stealth Patches (WildKernels)**: \`${ENABLE_STEALTH_PATCHES}\`
-- **ZRAM / LZ4KD**: \`${ENABLE_LZ4KD}\`
-- **TCP BBR**: \`${ENABLE_BBR}\`
-- **Extra Packs**: \`${EXTRA_PACKS}\`
+- **ZRAM / LZ4KD**: \`${EFF_LZ4KD}\`
+- **TCP BBR**: \`${EFF_BBR}\`
+- **Extra Packs**: \`${EXTRA_PACKS}\` (ntsync: \`${EFF_NTSYNC}\`, droidspaces: \`${EFF_DROIDSPACES}\`)
 - **LTO Mode**: \`${LTO_MODE}\`
 
 ## Upstream Commits

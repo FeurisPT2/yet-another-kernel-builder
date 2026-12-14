@@ -187,10 +187,18 @@ jobs:
       CUSTOM_KPM_URLS: ${{ inputs.custom_kpm_urls }}
 
     steps:
-      - name: Mask sensitive inputs
+      - name: Mask & validate inputs
         run: |
           if [[ -n "${KPATCH_SUPERKEY:-}" ]]; then
             echo "::add-mask::${KPATCH_SUPERKEY}"
+          fi
+          if [[ "$ROOT_IMPL" == "apatch-kernelpatch" && -z "${KPATCH_SUPERKEY:-}" ]]; then
+            echo "[ERROR] kpatch_superkey is required when root_impl=apatch-kernelpatch" >&2
+            exit 1
+          fi
+          if [[ -n "${KERNEL_SUFFIX:-}" && ! "$KERNEL_SUFFIX" =~ ^[A-Za-z0-9._+-]*$ ]]; then
+            echo "[ERROR] Invalid kernel_suffix '${KERNEL_SUFFIX}'. Allowed characters: A-Za-z0-9._+-" >&2
+            exit 1
           fi
 
       - name: Free disk space and setup 6 GB swap
@@ -219,8 +227,16 @@ jobs:
           git config --global user.email "build-user@localhost"
 
       - name: Resolve feature preset
+        env:
+          INPUT_ENABLE_SUSFS: ${{ inputs.enable_susfs }}
+          INPUT_ENABLE_KPM: ${{ inputs.enable_kpm }}
+          INPUT_ENABLE_BBG: ${{ inputs.enable_bbg }}
+          INPUT_ENABLE_NOMOUNT: ${{ inputs.enable_nomount }}
+          INPUT_ENABLE_STEALTH_PATCHES: ${{ inputs.enable_stealth_patches }}
+          INPUT_ENABLE_LZ4KD: ${{ inputs.enable_lz4kd }}
+          INPUT_ENABLE_BBR: ${{ inputs.enable_bbr }}
         run: |
-          case "${{ inputs.feature_preset }}" in
+          case "$FEATURE_PRESET" in
             stealth-max)
               {
                 echo "ENABLE_SUSFS=true"
@@ -256,17 +272,17 @@ jobs:
               ;;
             custom)
               {
-                echo "ENABLE_SUSFS=${{ inputs.enable_susfs }}"
-                echo "ENABLE_KPM=${{ inputs.enable_kpm }}"
-                echo "ENABLE_BBG=${{ inputs.enable_bbg }}"
-                echo "ENABLE_NOMOUNT=${{ inputs.enable_nomount }}"
-                echo "ENABLE_STEALTH_PATCHES=${{ inputs.enable_stealth_patches }}"
-                echo "ENABLE_LZ4KD=${{ inputs.enable_lz4kd }}"
-                echo "ENABLE_BBR=${{ inputs.enable_bbr }}"
+                echo "ENABLE_SUSFS=${INPUT_ENABLE_SUSFS}"
+                echo "ENABLE_KPM=${INPUT_ENABLE_KPM}"
+                echo "ENABLE_BBG=${INPUT_ENABLE_BBG}"
+                echo "ENABLE_NOMOUNT=${INPUT_ENABLE_NOMOUNT}"
+                echo "ENABLE_STEALTH_PATCHES=${INPUT_ENABLE_STEALTH_PATCHES}"
+                echo "ENABLE_LZ4KD=${INPUT_ENABLE_LZ4KD}"
+                echo "ENABLE_BBR=${INPUT_ENABLE_BBR}"
               } >> "$GITHUB_ENV"
               ;;
             *)
-              echo "[ERROR] Unknown feature_preset: ${{ inputs.feature_preset }}" >&2
+              echo "[ERROR] Unknown feature_preset: ${FEATURE_PRESET}" >&2
               exit 1
               ;;
           esac
@@ -310,9 +326,14 @@ jobs:
         if: always()
         run: |
           mkdir -p patch-rejects
-          find "${KERNEL_DIR}" "${WORKDIR}/KernelSU" -name '*.rej' 2>/dev/null | while read -r rej; do
-            cp --parents "$rej" patch-rejects/ || true
-          done
+          SEARCH_DIRS=()
+          [[ -n "${KERNEL_DIR:-}" && -d "${KERNEL_DIR}" ]] && SEARCH_DIRS+=("${KERNEL_DIR}")
+          [[ -d "${WORKDIR}/KernelSU" ]] && SEARCH_DIRS+=("${WORKDIR}/KernelSU")
+          if [[ "${#SEARCH_DIRS[@]}" -gt 0 ]]; then
+            find "${SEARCH_DIRS[@]}" -name '*.rej' 2>/dev/null | while IFS= read -r rej; do
+              cp --parents "$rej" patch-rejects/ || true
+            done || true
+          fi
           if [[ -z "$(find patch-rejects -type f 2>/dev/null)" ]]; then
             rm -rf patch-rejects
           fi
@@ -326,7 +347,20 @@ jobs:
           if-no-files-found: ignore
 
       - name: Configure kernel (gki_defconfig)
-        run: bash scripts/configure_kernel.sh
+        run: |
+          export PATH="${TOOLCHAIN_DIR}/bin:${PATH}"
+          MAKE_ARGS=(
+            -C "$KERNEL_DIR"
+            O="$OUT_DIR"
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+            KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
+          )
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" gki_defconfig
+          bash scripts/configure_kernel.sh
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" olddefconfig
 
       - name: Compile GKI kernel
         run: |
@@ -360,8 +394,6 @@ jobs:
             KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
           )
 
-          make -j"$(nproc)" "${MAKE_ARGS[@]}" gki_defconfig
-          make -j"$(nproc)" "${MAKE_ARGS[@]}" olddefconfig
           make -j"$(nproc)" "${MAKE_ARGS[@]}" Image
 
           ccache --show-stats

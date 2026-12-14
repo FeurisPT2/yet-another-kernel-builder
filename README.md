@@ -10,8 +10,8 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 | :--- | :--- | :--- | :--- |
 | `android12-5.10` | `android12-5.10-lts` | `clang-r416183b` | `gki-android12-5.10` |
 | `android13-5.10` | `android13-5.10-lts` | `clang-r416183b` | `gki-android13-5.10` |
-| `android13-5.15` | `android13-5.15-lts` | `clang-r450784e` | `gki-android13-5.15` |
-| `android14-5.15` | `android14-5.15-lts` | `clang-r450784e` | `gki-android14-5.15` |
+| `android13-5.15` | `android13-5.15-lts` | `clang-r450784d` | `gki-android13-5.15` |
+| `android14-5.15` | `android14-5.15-lts` | `clang-r450784d` | `gki-android14-5.15` |
 | `android14-6.1` *(mặc định)* | `android14-6.1-lts` | `clang-r487747c` | `gki-android14-6.1` |
 | `android15-6.6` | `android15-6.6-lts` | `clang-r510928` | `gki-android15-6.6` |
 | `android16-6.12` | `android16-6.12-lts` | `clang-r536225` | `gki-android16-6.12` |
@@ -60,11 +60,11 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 | `minimal-root` | Chỉ `Root` + `SUSFS` + `ThinLTO` | Giảm tối đa patch ngoài khi thiết bị kén patch. |
 | `custom` | Tự chọn theo từng checkbox bên dưới | Tùy biến chi tiết. |
 
-> **Lưu ý khi dùng NoMount-Suite (`stealth-max` / `full` / `enable_nomount=true`)**: Sau khi flash kernel đã tích hợp sẵn `CONFIG_NOMOUNT=y`, hãy flash gói **`00_NoMount-Module.zip`** từ [NoMount-Suite Releases](https://github.com/Bouteillepleine/NoMount-Suite/releases/latest) (không dùng gói `01_NoMount-Module-LKM.zip` dành cho stock kernel). Chạy `nomount check` trong root shell để kiểm tra trạng thái.
+> **Lưu ý khi dùng NoMount-Suite (`stealth-max` / `full` / `enable_nomount=true`)**: Workflow đã tự động tải và đính kèm sẵn gói **`00_NoMount-Module-*.zip`** (và **Root Manager APK** tương ứng) ngay trong Release/Artifacts — chỉ cần flash bản `00_` này trong Manager (không dùng bản `01_NoMount-Module-LKM.zip` dành cho stock kernel). Chạy `nomount check` trong root shell để kiểm tra trạng thái.
 
 ### Gói mở rộng `extra_packs` (kiểu WildKernels)
 Cả hai workflow đều có lựa chọn **`extra_packs`** (`none`, `net`, `net+ntsync`, `net+droidspaces`, `net+ntsync+droidspaces`, `ntsync`, `droidspaces`):
-- **`net`** *(mặc định)*: Bật `WireGuard` trong nhân, `TTL/HL target`, `TPROXY`, `IPSet`, `NFTables`, `CAKE/FQ`, `CIFS` và `TCP BBR`.
+- **`net`** *(mặc định)*: Bật `WireGuard` trong nhân, `TTL/HL target`, `TPROXY`, `IPSet`, `CAKE/FQ`, `CIFS` + `CIFS_XATTR` (chủ động bỏ qua `NF_TABLES` để bảo vệ KMI `struct net` cho module gốc). BBR điều khiển riêng qua `enable_bbr` / preset.
 - **`ntsync`**: Backport driver `CONFIG_NTSYNC=y` từ WildKernels cho giả lập PC Winlator/Wine/Proton (GKI `5.10`–`6.12`).
 - **`droidspaces`**: Tích hợp `ravindu644/Droidspaces-OSS` (SYSVIPC kABI fix + namespaces/cgroups/veth/bridge) để chạy Docker / LXC / Linux container native trên Android.
 
@@ -87,7 +87,7 @@ File: `.github/workflows/build-custom-source.yml`
   - **`extra_clone_specs`**: Clone thêm repo phụ (driver/techpack) trực tiếp vào cây kernel theo cú pháp `url[@branch] -> relative/path` (ngăn cách bằng `;`, ví dụ: `https://github.com/org/qcacld-3.0.git@main -> drivers/staging/qcacld-3.0`).
   - **Tự gợi ý `defconfig`**: Nếu nhập sai tên `defconfig`, log lỗi sẽ tự liệt kê danh sách file có sẵn trong `arch/arm64/configs/`.
 - Tùy chọn tích hợp đầy đủ **15 Root Management**, **SUSFS**, **NoMount-Suite (`CONFIG_NOMOUNT=y`)**, **Baseband-guard**, **KPM**, **WildKernels Stealth Patches**, **LZ4KD**, **BBR**, **LTO**.
-- Tự động đóng gói ra **`*-AnyKernel3.zip`** (dùng `anykernel_url` riêng nếu nhập, hoặc mặc định `WildKernels/AnyKernel3` nhánh `gki-2.0`) — không cần `boot.img`.
+- Tự động đóng gói ra **`*-AnyKernel3.zip`** (dùng `anykernel_url` riêng nếu nhập, hoặc mặc định dựng trên `osm0sis` `ak3-core.sh` với banner `yet-another-kernel-builder` sạch branding) — không cần `boot.img`.
 - **Ví dụ cấu hình Lenovo Legion Y700 Gen 4 (`elden` / SM8750)**:
   - `kernel_source_url`: `https://github.com/turbo-boo/android_kernel_lenovo_sm8750.git`
   - `kernel_branch`: `lineage-23.2` (`6.6.139`, dùng `clang-r510928`)
@@ -110,7 +110,7 @@ File: `.github/workflows/clear-cache.yml`
    - Ví dụ `6.6.30-android15-8-...` → chọn `gki_version = android15-6.6`.
    - Ví dụ `5.15.148-android13-8-...` → chọn `gki_version = android13-5.15`.
 2. **Cách flash an toàn trên máy có `init_boot`**:
-   - **Ưu tiên 1 (`*-AnyKernel3.zip`)**: Dùng `WildKernels/AnyKernel3` (`gki-2.0`), flash qua TWRP/OrangeFox hoặc app Kernel Manager — tự giữ nguyên header/cấu trúc `boot` gốc của Xiaomi.
+   - **Ưu tiên 1 (`*-AnyKernel3.zip`)**: Đóng gói AnyKernel3 chuẩn `ak3-core.sh`, flash qua TWRP/OrangeFox hoặc app Kernel Manager — tự giữ nguyên header/cấu trúc `boot` gốc của thiết bị.
    - **Ưu tiên 2 (`*-stock-repacked-boot.img` / `*-repacked-boot.img`)**: Tự giải nén và đóng gói lại bằng Python chuẩn AOSP (`unpack_bootimg.py` + `mkbootimg.py`), giữ nguyên hoàn toàn ramdisk/header/nén gốc rồi flash bằng `fastboot flash boot <file>.img`.
    - **Lưu ý**: Kernel GKI nằm ở phân vùng **`boot`** (`boot_a`/`boot_b`), **không** flash `boot.img` đè lên phân vùng `init_boot`! Luôn giữ sẵn `boot.img` gốc của ROM để cứu máy qua `fastboot flash boot stock_boot.img` nếu cần.
 

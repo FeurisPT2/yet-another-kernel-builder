@@ -17,13 +17,17 @@ EXTRA_PACKS="${EXTRA_PACKS:-none}"
 VERSIONS_FILE="${WORKDIR}/versions.env"
 : > "$VERSIONS_FILE"
 
+record_version() {
+  printf '%s=%q\n' "$1" "$2" >> "$VERSIONS_FILE"
+}
+
 if [[ ! -d "${KERNEL_DIR}/drivers" ]]; then
   echo "[ERROR] Kernel source directory invalid: ${KERNEL_DIR}" >&2
   exit 1
 fi
 
 KERNEL_COMMIT="$(git -C "$KERNEL_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-echo "KERNEL_COMMIT=${KERNEL_COMMIT}" >> "$VERSIONS_FILE"
+record_version "KERNEL_COMMIT" "$KERNEL_COMMIT"
 
 resolve_kver() {
   case "$GKI_VERSION" in
@@ -56,6 +60,7 @@ link_ksu_driver() {
 
   local rel_path
   rel_path="$(realpath --relative-to="$driver_dir" "$ksu_kernel_dir")"
+  rm -rf "${driver_dir}/kernelsu"
   ln -sfn "$rel_path" "${driver_dir}/kernelsu"
   echo "[+] Linked ${driver_dir}/kernelsu -> ${rel_path}"
 
@@ -65,27 +70,55 @@ link_ksu_driver() {
   fi
 
   if ! grep -q 'drivers/kernelsu/Kconfig' "$driver_kconfig"; then
-    sed -i '/^endmenu$/i\source "drivers/kernelsu/Kconfig"' "$driver_kconfig"
+    KCONFIG_PATH="$driver_kconfig" python3 - <<'PY'
+import os, pathlib
+
+p = pathlib.Path(os.environ["KCONFIG_PATH"])
+lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+end_idx = None
+for i, line in enumerate(lines):
+    if line.strip() == "endmenu":
+        end_idx = i
+insert_line = 'source "drivers/kernelsu/Kconfig"\n'
+if end_idx is not None:
+    lines.insert(end_idx, insert_line)
+else:
+    lines.append(insert_line)
+p.write_text("".join(lines), encoding="utf-8")
+PY
     echo "[+] Added kernelsu Kconfig to drivers/Kconfig"
   fi
 }
 
-try_apply_patch() {
+_apply_patch_checked() {
   local label="$1"
   local patch_file="$2"
   local target_dir="${3:-$KERNEL_DIR}"
 
   if [[ ! -f "$patch_file" ]]; then
     echo "[WARN] ${label}: patch not found at ${patch_file}; skipping."
-    return 0
+    return 1
   fi
 
   echo "[+] Testing ${label} (${patch_file})..."
-  if (cd "$target_dir" && patch -p1 --dry-run --fuzz=3 < "$patch_file" >/dev/null 2>&1); then
+  if (cd "$target_dir" && patch -p1 --dry-run --forward --batch --fuzz=3 < "$patch_file" >/dev/null 2>&1); then
     echo "[+] Applying ${label}..."
-    (cd "$target_dir" && patch -p1 --forward --fuzz=3 < "$patch_file")
+    (cd "$target_dir" && patch -p1 --forward --batch --fuzz=3 < "$patch_file")
+    return 0
   else
     echo "[WARN] ${label} dry-run failed or already applied; skipping cleanly."
+    return 1
+  fi
+}
+
+try_apply_patch() {
+  _apply_patch_checked "$@" || true
+}
+
+require_apply_patch() {
+  if ! _apply_patch_checked "$@"; then
+    echo "[ERROR] Required patch '$1' failed to apply." >&2
+    exit 1
   fi
 }
 
@@ -175,22 +208,18 @@ setup_root_impl() {
       ;;
     apatch-kernelpatch)
       echo "[+] Selected apatch-kernelpatch (APatch/Aster/FolkPatch); Image will be patched during packaging."
-      cat >> "$VERSIONS_FILE" <<EOF
-ROOT_REPO=https://github.com/bmax121/KernelPatch
-ROOT_BRANCH=latest-release
-ROOT_COMMIT=kernelpatch-binary
-NATIVE_SUSFS=false
-EOF
+      record_version "ROOT_REPO" "https://github.com/bmax121/KernelPatch"
+      record_version "ROOT_BRANCH" "latest-release"
+      record_version "ROOT_COMMIT" "kernelpatch-binary"
+      record_version "NATIVE_SUSFS" "false"
       return 0
       ;;
     none)
       echo "[+] Skipping root implementation (ROOT_IMPL=none)"
-      cat >> "$VERSIONS_FILE" <<EOF
-ROOT_REPO=none
-ROOT_BRANCH=none
-ROOT_COMMIT=none
-NATIVE_SUSFS=false
-EOF
+      record_version "ROOT_REPO" "none"
+      record_version "ROOT_BRANCH" "none"
+      record_version "ROOT_COMMIT" "none"
+      record_version "NATIVE_SUSFS" "false"
       return 0
       ;;
     *)
@@ -218,12 +247,10 @@ EOF
 
   local root_commit
   root_commit="$(git -C "${WORKDIR}/KernelSU" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  cat >> "$VERSIONS_FILE" <<EOF
-ROOT_REPO=${ROOT_REPO}
-ROOT_BRANCH=${target_ref}
-ROOT_COMMIT=${root_commit}
-NATIVE_SUSFS=${NATIVE_SUSFS}
-EOF
+  record_version "ROOT_REPO" "$ROOT_REPO"
+  record_version "ROOT_BRANCH" "$target_ref"
+  record_version "ROOT_COMMIT" "$root_commit"
+  record_version "NATIVE_SUSFS" "$NATIVE_SUSFS"
 
   link_ksu_driver
 }
@@ -231,7 +258,7 @@ EOF
 setup_susfs() {
   if [[ "$ENABLE_SUSFS" != "true" || "$ROOT_IMPL" == "none" || "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
     echo "[+] Skipping SUSFS integration"
-    echo "SUSFS_COMMIT=disabled" >> "$VERSIONS_FILE"
+    record_version "SUSFS_COMMIT" "disabled"
     return 0
   fi
 
@@ -256,7 +283,7 @@ setup_susfs() {
 
   local susfs_commit
   susfs_commit="$(git -C "${WORKDIR}/susfs4ksu" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  echo "SUSFS_COMMIT=${susfs_commit}" >> "$VERSIONS_FILE"
+  record_version "SUSFS_COMMIT" "$susfs_commit"
 
   echo "[+] Copying SUSFS kernel source files..."
   cp -rf "${WORKDIR}/susfs4ksu/kernel_patches/fs/"* "${KERNEL_DIR}/fs/"
@@ -266,9 +293,9 @@ setup_susfs() {
     local ksu_patch="${WORKDIR}/susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
     if [[ -f "$ksu_patch" ]]; then
       echo "[+] Testing 10_enable_susfs_for_ksu.patch on ${ROOT_IMPL}..."
-      if (cd "${WORKDIR}/KernelSU" && patch -p1 --dry-run --fuzz=3 < "$ksu_patch" >/dev/null 2>&1); then
+      if (cd "${WORKDIR}/KernelSU" && patch -p1 --dry-run --forward --batch --fuzz=3 < "$ksu_patch" >/dev/null 2>&1); then
         echo "[+] Applying 10_enable_susfs_for_ksu.patch..."
-        (cd "${WORKDIR}/KernelSU" && patch -p1 --forward --fuzz=3 < "$ksu_patch")
+        (cd "${WORKDIR}/KernelSU" && patch -p1 --forward --batch --fuzz=3 < "$ksu_patch")
       else
         echo "[WARN] 10_enable_susfs_for_ksu.patch does not apply cleanly on ${ROOT_IMPL} (fork may have diverged from upstream KernelSU); continuing without it."
       fi
@@ -286,7 +313,7 @@ setup_susfs() {
     exit 1
   fi
   echo "[+] Applying ${gki_patch}..."
-  (cd "$KERNEL_DIR" && patch -p1 --forward --fuzz=3 < "$gki_patch")
+  (cd "$KERNEL_DIR" && patch -p1 --forward --batch --fuzz=3 < "$gki_patch")
 }
 
 setup_sukisu_patch_repo() {
@@ -295,7 +322,7 @@ setup_sukisu_patch_repo() {
   git clone --depth=1 https://github.com/SukiSU-Ultra/SukiSU_patch.git "${WORKDIR}/SukiSU_patch"
   local patch_commit
   patch_commit="$(git -C "${WORKDIR}/SukiSU_patch" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  echo "SUKISU_PATCH_COMMIT=${patch_commit}" >> "$VERSIONS_FILE"
+  record_version "SUKISU_PATCH_COMMIT" "$patch_commit"
 }
 
 ensure_wild_patches_repo() {
@@ -307,14 +334,14 @@ ensure_wild_patches_repo() {
   git clone --depth=1 https://github.com/WildKernels/kernel_patches.git "${WORKDIR}/Wild_patches"
   local wild_commit
   wild_commit="$(git -C "${WORKDIR}/Wild_patches" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  echo "WILD_PATCHES_COMMIT=${wild_commit}" >> "$VERSIONS_FILE"
+  record_version "WILD_PATCHES_COMMIT" "$wild_commit"
 }
 
 setup_stealth_patches() {
   if [[ "$ENABLE_STEALTH_PATCHES" != "true" ]]; then
     echo "[+] Skipping WildKernels stealth patches"
     if [[ "$EXTRA_PACKS" != *"ntsync"* ]]; then
-      echo "WILD_PATCHES_COMMIT=disabled" >> "$VERSIONS_FILE"
+      record_version "WILD_PATCHES_COMMIT" "disabled"
     fi
     return 0
   fi
@@ -339,7 +366,7 @@ setup_stealth_patches() {
 setup_baseband_guard() {
   if [[ "$ENABLE_BBG" != "true" ]]; then
     echo "[+] Skipping Baseband-guard"
-    echo "BBG_COMMIT=disabled" >> "$VERSIONS_FILE"
+    record_version "BBG_COMMIT" "disabled"
     return 0
   fi
 
@@ -349,7 +376,7 @@ setup_baseband_guard() {
 
   local bbg_commit
   bbg_commit="$(git -C "${KERNEL_DIR}/Baseband-guard" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  echo "BBG_COMMIT=${bbg_commit}" >> "$VERSIONS_FILE"
+  record_version "BBG_COMMIT" "$bbg_commit"
 
   echo "[+] Running Baseband-guard setup.sh..."
   (cd "$KERNEL_DIR" && bash "${KERNEL_DIR}/Baseband-guard/setup.sh")
@@ -369,12 +396,19 @@ setup_lz4kd() {
     return 0
   fi
 
+  echo "[+] Testing lz4kd (${KVER}) dry-run before copying lz4k files..."
+  if ! (cd "$KERNEL_DIR" && patch -p1 --dry-run --forward --batch --fuzz=3 < "$lz4kd_patch" >/dev/null 2>&1); then
+    echo "[WARN] lz4kd (${KVER}) dry-run failed; skipping ZRAM/LZ4KD cleanly."
+    return 0
+  fi
+
   echo "[+] Copying LZ4K crypto/include/lib sources..."
   cp -rf "${lz4k_src}/crypto/"* "${KERNEL_DIR}/crypto/"
   cp -rf "${lz4k_src}/include/"* "${KERNEL_DIR}/include/"
   cp -rf "${lz4k_src}/lib/"* "${KERNEL_DIR}/lib/"
 
-  try_apply_patch "lz4kd (${KVER})" "$lz4kd_patch"
+  echo "[+] Applying lz4kd (${KVER})..."
+  (cd "$KERNEL_DIR" && patch -p1 --forward --batch --fuzz=3 < "$lz4kd_patch")
 }
 
 cleanup_protected_exports() {
@@ -387,7 +421,7 @@ cleanup_protected_exports() {
 setup_nomount() {
   if [[ "$ENABLE_NOMOUNT" != "true" ]]; then
     echo "[+] Skipping NoMount-Suite integration"
-    echo "NOMOUNT_COMMIT=disabled" >> "$VERSIONS_FILE"
+    record_version "NOMOUNT_COMMIT" "disabled"
     return 0
   fi
 
@@ -397,7 +431,7 @@ setup_nomount() {
 
   local nomount_commit
   nomount_commit="$(git -C "${WORKDIR}/NoMount-Suite" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  echo "NOMOUNT_COMMIT=${nomount_commit}" >> "$VERSIONS_FILE"
+  record_version "NOMOUNT_COMMIT" "$nomount_commit"
 
   local nm_int_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_kernel_integration.patch"
   local nm_fionread_patch
@@ -408,10 +442,10 @@ setup_nomount() {
   fi
 
   echo "[+] Applying NoMount kernel integration patch (--fuzz=0, before SUSFS)..."
-  (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward < "$nm_int_patch")
+  (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward --batch < "$nm_int_patch")
 
   echo "[+] Applying NoMount FIONREAD/FIOQSIZE/locks/open_gate patch (--fuzz=0, before SUSFS)..."
-  (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward < "$nm_fionread_patch")
+  (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward --batch < "$nm_fionread_patch")
 
   echo "[+] Copying NoMount Prism engine sources (nomount.c / nomount.h) to fs/..."
   cp -f "${WORKDIR}/NoMount-Suite/hookless/src/nomount.c" "${KERNEL_DIR}/fs/nomount.c"
@@ -431,8 +465,12 @@ setup_ntsync() {
 
   ensure_wild_patches_repo
 
+  local ntsync_bak=""
   if [[ "$GKI_VERSION" == "android16-6.12" ]]; then
-    echo "[+] Removing pre-existing ntsync files for android16-6.12..."
+    ntsync_bak="$(mktemp -d)"
+    [[ -f "${KERNEL_DIR}/include/uapi/linux/ntsync.h" ]] && cp -a "${KERNEL_DIR}/include/uapi/linux/ntsync.h" "${ntsync_bak}/ntsync.h"
+    [[ -f "${KERNEL_DIR}/drivers/misc/ntsync.c" ]] && cp -a "${KERNEL_DIR}/drivers/misc/ntsync.c" "${ntsync_bak}/ntsync.c"
+    echo "[+] Temporarily removing pre-existing ntsync files for android16-6.12..."
     rm -f "${KERNEL_DIR}/include/uapi/linux/ntsync.h" "${KERNEL_DIR}/drivers/misc/ntsync.c"
   fi
 
@@ -449,18 +487,26 @@ setup_ntsync() {
       ;;
     *)
       echo "[WARN] Unsupported GKI_VERSION for NTSync: ${GKI_VERSION}; skipping."
+      [[ -n "$ntsync_bak" ]] && rm -rf "$ntsync_bak"
       return 0
       ;;
   esac
 
   try_apply_patch "ntsync compat (${GKI_VERSION})" "$compat_patch"
-  try_apply_patch "ntsync base" "${WORKDIR}/Wild_patches/common/ntsync/ntsync_base.patch"
+  if ! _apply_patch_checked "ntsync base" "${WORKDIR}/Wild_patches/common/ntsync/ntsync_base.patch"; then
+    if [[ -n "$ntsync_bak" ]]; then
+      echo "[WARN] Restoring original 6.12 ntsync files after ntsync base failure..."
+      [[ -f "${ntsync_bak}/ntsync.h" ]] && cp -a "${ntsync_bak}/ntsync.h" "${KERNEL_DIR}/include/uapi/linux/ntsync.h"
+      [[ -f "${ntsync_bak}/ntsync.c" ]] && cp -a "${ntsync_bak}/ntsync.c" "${KERNEL_DIR}/drivers/misc/ntsync.c"
+    fi
+  fi
+  [[ -n "$ntsync_bak" ]] && rm -rf "$ntsync_bak"
 }
 
 setup_droidspaces() {
   if [[ "$EXTRA_PACKS" != *"droidspaces"* ]]; then
     echo "[+] Skipping DroidSpaces-OSS"
-    echo "DROIDSPACES_COMMIT=disabled" >> "$VERSIONS_FILE"
+    record_version "DROIDSPACES_COMMIT" "disabled"
     return 0
   fi
 
@@ -470,12 +516,12 @@ setup_droidspaces() {
 
   local ds_commit
   ds_commit="$(git -C "${WORKDIR}/Droidspaces-OSS" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
-  echo "DROIDSPACES_COMMIT=${ds_commit}" >> "$VERSIONS_FILE"
+  record_version "DROIDSPACES_COMMIT" "$ds_commit"
 
   local ds_patches="${WORKDIR}/Droidspaces-OSS/Documentation/resources/kernel-patches/GKI"
   case "$GKI_VERSION" in
     android16-6.12)
-      try_apply_patch "DroidSpaces sysvipc kABI (6.12)" "${ds_patches}/kernel-6.12/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch"
+      require_apply_patch "DroidSpaces sysvipc kABI (6.12)" "${ds_patches}/kernel-6.12/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch"
       if [[ -f "${KERNEL_DIR}/ipc/namespace.c" ]] && ! grep -q 'EXPORT_SYMBOL_GPL(put_ipc_ns);' "${KERNEL_DIR}/ipc/namespace.c"; then
         printf '\nEXPORT_SYMBOL_GPL(put_ipc_ns);\n' >> "${KERNEL_DIR}/ipc/namespace.c"
       fi
@@ -484,11 +530,11 @@ setup_droidspaces() {
       fi
       ;;
     android15-6.6|android14-6.1|android14-5.15|android13-5.15)
-      try_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
+      require_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
       ;;
     android12-5.10|android13-5.10)
-      try_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
-      try_apply_patch "DroidSpaces posix_mqueue kABI (5.10)" "${ds_patches}/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch"
+      require_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
+      require_apply_patch "DroidSpaces posix_mqueue kABI (5.10)" "${ds_patches}/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch"
       ;;
     kernel-4.19|kernel-5.4)
       echo "[+] Non-GKI series ${GKI_VERSION}: skipping GKI kABI padding patches for DroidSpaces."

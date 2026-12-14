@@ -14,6 +14,13 @@ if [[ -z "$KERNEL_SOURCE_URL" ]]; then
   exit 1
 fi
 
+cleanup_git_auth() {
+  if [[ -n "${CUSTOM_REPO_TOKEN:-}" ]]; then
+    git config --global --unset-all "url.https://x-access-token:${CUSTOM_REPO_TOKEN}@github.com/.insteadOf" 2>/dev/null || true
+  fi
+}
+trap cleanup_git_auth EXIT
+
 if [[ -n "$CUSTOM_REPO_TOKEN" ]]; then
   echo "::add-mask::${CUSTOM_REPO_TOKEN}"
   git config --global "url.https://x-access-token:${CUSTOM_REPO_TOKEN}@github.com/.insteadOf" "https://github.com/"

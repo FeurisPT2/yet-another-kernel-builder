@@ -1,0 +1,6 @@
+id=tb322fc_health
+name=TB322FC Kernel Health
+version=1.2.0
+versionCode=120
+author=KN-b
+description=Mở WebUI để xem điểm ổn định, lý do trừ điểm, biểu đồ và nhật ký kernel.

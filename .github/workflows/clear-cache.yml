@@ -24,15 +24,17 @@ jobs:
       - name: Delete matching caches
         run: |
           set -euo pipefail
-          mapfile -t CACHE_LINES < <(
+          CACHE_RAW="$(
             gh cache list --repo "${{ github.repository }}" --limit 100 --json id,key \
               --jq '.[] | "\(.id)|\(.key)"'
-          )
+          )"
 
-          if [[ "${#CACHE_LINES[@]}" -eq 0 ]]; then
+          if [[ -z "$CACHE_RAW" ]]; then
             echo "No caches found." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+
+          mapfile -t CACHE_LINES <<< "$CACHE_RAW"
 
           deleted=0
           {

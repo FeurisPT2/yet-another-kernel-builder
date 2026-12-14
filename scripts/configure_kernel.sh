@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KERNEL_DIR="${KERNEL_DIR:-$PWD/common}"
+WORKDIR="${WORKDIR:-$PWD}"
+KERNEL_DIR="${KERNEL_DIR:-$WORKDIR/common}"
+OUT_DIR="${OUT_DIR:-$WORKDIR/out}"
 ROOT_IMPL="${ROOT_IMPL:-sukisu-nova}"
 ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_KPM="${ENABLE_KPM:-true}"
@@ -14,17 +16,27 @@ LTO_MODE="${LTO_MODE:-thin}"
 KERNEL_SUFFIX="${KERNEL_SUFFIX:-}"
 DEFCONFIG_NAME="${DEFCONFIG_NAME:-gki_defconfig}"
 
-PRIMARY_DEFCONFIG="${DEFCONFIG_NAME%% *}"
-DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/${PRIMARY_DEFCONFIG}"
+if [[ -n "$KERNEL_SUFFIX" && ! "$KERNEL_SUFFIX" =~ ^[A-Za-z0-9._+-]*$ ]]; then
+  echo "[ERROR] Invalid KERNEL_SUFFIX '${KERNEL_SUFFIX}'. Allowed characters: A-Za-z0-9._+-" >&2
+  exit 1
+fi
+
+read -ra DEFCONFIG_ARR <<< "$DEFCONFIG_NAME"
+PRIMARY_DEFCONFIG="${DEFCONFIG_ARR[0]:-gki_defconfig}"
 CFG_TOOL="${KERNEL_DIR}/scripts/config"
 
-if [[ ! -f "$DEFCONFIG" ]]; then
-  echo "[ERROR] ${PRIMARY_DEFCONFIG} not found at ${DEFCONFIG}" >&2
-  if [[ -d "${KERNEL_DIR}/arch/arm64/configs" ]]; then
-    echo "[HINT] Available defconfigs under arch/arm64/configs/ (first 60):" >&2
-    find "${KERNEL_DIR}/arch/arm64/configs" -type f -printf '%P\n' | sort | head -n 60 >&2
+if [[ -f "${OUT_DIR}/.config" ]]; then
+  DEFCONFIG="${OUT_DIR}/.config"
+else
+  DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/${PRIMARY_DEFCONFIG}"
+  if [[ ! -f "$DEFCONFIG" ]]; then
+    echo "[ERROR] ${PRIMARY_DEFCONFIG} not found at ${DEFCONFIG}" >&2
+    if [[ -d "${KERNEL_DIR}/arch/arm64/configs" ]]; then
+      echo "[HINT] Available defconfigs under arch/arm64/configs/ (first 60):" >&2
+      find "${KERNEL_DIR}/arch/arm64/configs" -type f -printf '%P\n' | sort | head -n 60 >&2
+    fi
+    exit 1
   fi
-  exit 1
 fi
 
 if [[ ! -x "$CFG_TOOL" ]]; then
@@ -84,8 +96,18 @@ fi
 if [[ "$ENABLE_BBG" == "true" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" --enable CONFIG_BBG
   if [[ -f "${KERNEL_DIR}/security/Kconfig" ]]; then
-    sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' "${KERNEL_DIR}/security/Kconfig"
+    sed -i '/^config LSM$/,/^[[:space:]]*help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' "${KERNEL_DIR}/security/Kconfig"
     echo "[+] Added baseband_guard to default CONFIG_LSM in security/Kconfig (preserving landlock)"
+  fi
+  CURRENT_LSM="$(grep -E '^CONFIG_LSM=' "$DEFCONFIG" | head -n1 | sed -E 's/^CONFIG_LSM="(.*)"$/\1/' || true)"
+  if [[ -n "$CURRENT_LSM" && ",${CURRENT_LSM}," != *",baseband_guard,"* ]]; then
+    if [[ ",${CURRENT_LSM}," == *",selinux,"* ]]; then
+      NEW_LSM="$(printf '%s' "$CURRENT_LSM" | sed -E 's/(^|,)selinux(,|$)/\1selinux,baseband_guard\2/')"
+    else
+      NEW_LSM="${CURRENT_LSM},baseband_guard"
+    fi
+    "$CFG_TOOL" --file "$DEFCONFIG" --set-str CONFIG_LSM "$NEW_LSM"
+    echo "[+] Updated explicit CONFIG_LSM=${NEW_LSM}"
   fi
 fi
 
@@ -112,7 +134,7 @@ if [[ "$ENABLE_LZ4KD" == "true" ]]; then
   fi
 fi
 
-if [[ "$ENABLE_BBR" == "true" || "$EXTRA_PACKS" == *"net"* ]]; then
+if [[ "$ENABLE_BBR" == "true" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --enable CONFIG_TCP_CONG_ADVANCED \
     --enable CONFIG_TCP_CONG_BBR \
@@ -200,28 +222,26 @@ case "$LTO_MODE" in
     ;;
 esac
 
-if [[ -f "${KERNEL_DIR}/build.config.common" ]]; then
-  KMI_GEN="$(grep -E '^KMI_GENERATION=' "${KERNEL_DIR}/build.config.common" | head -n1 | cut -d= -f2 | tr -d '[:space:]"' || true)"
-  AOSP_BRANCH="$(grep -E '^BRANCH=' "${KERNEL_DIR}/build.config.common" | head -n1 | cut -d= -f2 | tr -d '[:space:]"' || true)"
-  if [[ -n "$KMI_GEN" && -n "$AOSP_BRANCH" ]]; then
-    ANDROID_GEN="${AOSP_BRANCH%%-*}"
-    SHORT_SHA="$(git -C "$KERNEL_DIR" rev-parse --short=12 HEAD 2>/dev/null || echo '000000000000')"
-    KMI_LOCALVER="-${ANDROID_GEN}-${KMI_GEN}-g${SHORT_SHA}"
-    case "$AOSP_BRANCH" in
-      *-6.6|*-6.12|*-6.18) KMI_LOCALVER="${KMI_LOCALVER}-4k" ;;
-    esac
-    "$CFG_TOOL" --file "$DEFCONFIG" \
-      --set-str CONFIG_LOCALVERSION "${KMI_LOCALVER}${KERNEL_SUFFIX}" \
-      --disable CONFIG_LOCALVERSION_AUTO
-    echo "[+] Preserving GKI KMI localversion: ${KMI_LOCALVER}${KERNEL_SUFFIX}"
-  elif [[ -n "$KERNEL_SUFFIX" ]]; then
-    "$CFG_TOOL" --file "$DEFCONFIG" \
-      --set-str CONFIG_LOCALVERSION "$KERNEL_SUFFIX" \
-      --disable CONFIG_LOCALVERSION_AUTO
-  else
-    "$CFG_TOOL" --file "$DEFCONFIG" \
-      --disable CONFIG_LOCALVERSION_AUTO
+KMI_GEN=""
+AOSP_BRANCH=""
+for kmi_cfg in "${KERNEL_DIR}/build.config.constants" "${KERNEL_DIR}/build.config.common"; do
+  if [[ -f "$kmi_cfg" ]]; then
+    [[ -z "$KMI_GEN" ]] && KMI_GEN="$(grep -E '^KMI_GENERATION=' "$kmi_cfg" | head -n1 | cut -d= -f2 | tr -d "[:space:]\"'" || true)"
+    [[ -z "$AOSP_BRANCH" ]] && AOSP_BRANCH="$(grep -E '^BRANCH=' "$kmi_cfg" | head -n1 | cut -d= -f2 | tr -d "[:space:]\"'" || true)"
   fi
+done
+
+if [[ -n "$KMI_GEN" && -n "$AOSP_BRANCH" ]]; then
+  ANDROID_GEN="${AOSP_BRANCH%%-*}"
+  SHORT_SHA="$(git -C "$KERNEL_DIR" rev-parse --short=12 HEAD 2>/dev/null || echo '000000000000')"
+  KMI_LOCALVER="-${ANDROID_GEN}-${KMI_GEN}-g${SHORT_SHA}"
+  case "$AOSP_BRANCH" in
+    *-6.6|*-6.12|*-6.18) KMI_LOCALVER="${KMI_LOCALVER}-4k" ;;
+  esac
+  "$CFG_TOOL" --file "$DEFCONFIG" \
+    --set-str CONFIG_LOCALVERSION "${KMI_LOCALVER}${KERNEL_SUFFIX}" \
+    --disable CONFIG_LOCALVERSION_AUTO
+  echo "[+] Preserving GKI KMI localversion: ${KMI_LOCALVER}${KERNEL_SUFFIX}"
 elif [[ -n "$KERNEL_SUFFIX" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --set-str CONFIG_LOCALVERSION "$KERNEL_SUFFIX" \
@@ -235,4 +255,4 @@ if [[ -f "${KERNEL_DIR}/scripts/setlocalversion" ]]; then
   sed -i 's/-dirty//g' "${KERNEL_DIR}/scripts/setlocalversion"
 fi
 
-echo "[+] ${PRIMARY_DEFCONFIG} configuration complete."
+echo "[+] ${DEFCONFIG} configuration complete."

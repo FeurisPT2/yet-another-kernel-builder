@@ -32,12 +32,25 @@ resolve_default_clang() {
 download_and_extract() {
   local url="$1"
   local tmp_archive
-  tmp_archive="$(mktemp --suffix=.tar.gz)"
+  tmp_archive="$(mktemp)"
   if curl -fL --retry 3 --retry-delay 5 "$url" -o "$tmp_archive"; then
     mkdir -p "${TOOLCHAIN_DIR}"
-    tar -xzf "$tmp_archive" -C "${TOOLCHAIN_DIR}"
-    rm -f "$tmp_archive"
-    return 0
+    if tar -xf "$tmp_archive" -C "${TOOLCHAIN_DIR}"; then
+      rm -f "$tmp_archive"
+      if [[ ! -x "${TOOLCHAIN_DIR}/bin/clang" ]]; then
+        local nested_clang
+        nested_clang="$(find "${TOOLCHAIN_DIR}" -maxdepth 3 -type f -path '*/bin/clang' 2>/dev/null | head -n1 || true)"
+        if [[ -n "$nested_clang" ]]; then
+          local nested_root
+          nested_root="$(dirname "$(dirname "$nested_clang")")"
+          if [[ "$nested_root" != "${TOOLCHAIN_DIR}" ]]; then
+            cp -a "${nested_root}/." "${TOOLCHAIN_DIR}/"
+            rm -rf "$nested_root"
+          fi
+        fi
+      fi
+      return 0
+    fi
   fi
   rm -f "$tmp_archive"
   return 1
