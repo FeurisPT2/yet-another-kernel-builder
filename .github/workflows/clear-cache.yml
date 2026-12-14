@@ -1,0 +1,60 @@
+name: Clear GitHub Actions Cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      cache_key_prefix:
+        description: "Optional cache key prefix to delete (empty = delete ALL caches, e.g. ccache- or clang-)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  actions: write
+
+jobs:
+  clear-cache:
+    name: Clear Actions Caches
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREFIX: ${{ inputs.cache_key_prefix }}
+
+    steps:
+      - name: Delete matching caches
+        run: |
+          set -euo pipefail
+          mapfile -t CACHE_LINES < <(
+            gh cache list --repo "${{ github.repository }}" --limit 100 --json id,key \
+              --jq '.[] | "\(.id)|\(.key)"'
+          )
+
+          if [[ "${#CACHE_LINES[@]}" -eq 0 ]]; then
+            echo "No caches found." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          deleted=0
+          {
+            echo "## Cache Cleanup Report"
+            echo ""
+            echo "| Cache ID | Key | Status |"
+            echo "| :--- | :--- | :--- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for entry in "${CACHE_LINES[@]}"; do
+            cid="${entry%%|*}"
+            ckey="${entry#*|}"
+            if [[ -z "$PREFIX" || "$ckey" == "$PREFIX"* ]]; then
+              echo "[+] Deleting cache ${cid} (${ckey})..."
+              if gh cache delete "$cid" --repo "${{ github.repository }}"; then
+                echo "| \`${cid}\` | \`${ckey}\` | Deleted |" >> "$GITHUB_STEP_SUMMARY"
+                deleted=$((deleted + 1))
+              else
+                echo "| \`${cid}\` | \`${ckey}\` | Failed |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+          done
+
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Total deleted**: ${deleted}" >> "$GITHUB_STEP_SUMMARY"

@@ -88,6 +88,15 @@ File: `.github/workflows/build-custom-source.yml`
   - **Tự gợi ý `defconfig`**: Nếu nhập sai tên `defconfig`, log lỗi sẽ tự liệt kê danh sách file có sẵn trong `arch/arm64/configs/`.
 - Tùy chọn tích hợp đầy đủ **15 Root Management**, **SUSFS**, **NoMount-Suite (`CONFIG_NOMOUNT=y`)**, **Baseband-guard**, **KPM**, **WildKernels Stealth Patches**, **LZ4KD**, **BBR**, **LTO**.
 - Tự động đóng gói ra **`*-AnyKernel3.zip`** (dùng `anykernel_url` riêng nếu nhập, hoặc mặc định `WildKernels/AnyKernel3` nhánh `gki-2.0`) — không cần `boot.img`.
+- **Ví dụ cấu hình Lenovo Legion Y700 Gen 4 (`elden` / SM8750)**:
+  - `kernel_source_url`: `https://github.com/turbo-boo/android_kernel_lenovo_sm8750.git`
+  - `kernel_branch`: `lineage-23.2` (`6.6.139`, dùng `clang-r510928`)
+  - `defconfig`: `gki_defconfig vendor/sun_perf.config`
+  - `gki_series`: `android15-6.6`
+
+### 3) Clear GitHub Actions Cache
+File: `.github/workflows/clear-cache.yml`
+- Dọn nhanh cache (`ccache-`, `clang-` hoặc toàn bộ cache) khi chạm giới hạn 10 GB của GitHub Actions hoặc cần build sạch từ đầu.
 
 ---
 
