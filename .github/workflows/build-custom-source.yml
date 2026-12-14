@@ -124,7 +124,7 @@ on:
         default: true
         type: boolean
       extra_packs:
-        description: "WildKernels extended packs (net: WireGuard/TTL/NFTables/CIFS, ntsync: Winlator, droidspaces: Docker/LXC)"
+        description: "Extended feature packs (net: WireGuard/TTL/IPSet/CAKE/CIFS, ntsync: Winlator, droidspaces: Docker/LXC)"
         required: true
         default: "net"
         type: choice
@@ -352,6 +352,7 @@ jobs:
           chmod +x /tmp/ccache-bin/clang /tmp/ccache-bin/clang++
 
           export PATH="/tmp/ccache-bin:${TOOLCHAIN_DIR}/bin:${PATH}"
+          export LOCALVERSION=""
           export KBUILD_BUILD_USER="build-user"
           export KBUILD_BUILD_HOST="build-host"
           export KBUILD_BUILD_TIMESTAMP="$(git -C "$KERNEL_DIR" show -s --format=%cd)"

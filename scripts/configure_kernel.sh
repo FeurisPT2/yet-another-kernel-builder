@@ -83,15 +83,9 @@ fi
 
 if [[ "$ENABLE_BBG" == "true" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" --enable CONFIG_BBG
-
-  CURRENT_LSM="$(grep -E '^CONFIG_LSM=' "$DEFCONFIG" | head -n1 | sed -E 's/^CONFIG_LSM="(.*)"$/\1/' || true)"
-  if [[ -z "$CURRENT_LSM" ]]; then
-    CURRENT_LSM="lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"
-  fi
-  if [[ ",${CURRENT_LSM}," != *",baseband_guard,"* ]]; then
-    NEW_LSM="${CURRENT_LSM},baseband_guard"
-    "$CFG_TOOL" --file "$DEFCONFIG" --set-str CONFIG_LSM "$NEW_LSM"
-    echo "[+] Updated CONFIG_LSM=${NEW_LSM}"
+  if [[ -f "${KERNEL_DIR}/security/Kconfig" ]]; then
+    sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' "${KERNEL_DIR}/security/Kconfig"
+    echo "[+] Added baseband_guard to default CONFIG_LSM in security/Kconfig (preserving landlock)"
   fi
 fi
 
@@ -128,7 +122,7 @@ if [[ "$ENABLE_BBR" == "true" || "$EXTRA_PACKS" == *"net"* ]]; then
 fi
 
 if [[ "$EXTRA_PACKS" == *"net"* ]]; then
-  echo "[+] Enabling extended networking configs (WireGuard, TTL/HL, TPROXY, IPSet, NFTables, CAKE, CIFS)..."
+  echo "[+] Enabling GKI KMI-safe networking configs (WireGuard, TTL/HL, TPROXY, IPSet, CAKE, CIFS; skipping NF_TABLES to preserve struct net ABI)..."
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --enable CONFIG_WIREGUARD \
     --enable CONFIG_NETFILTER_XT_TARGET_HL \
@@ -141,15 +135,10 @@ if [[ "$EXTRA_PACKS" == *"net"* ]]; then
     --enable CONFIG_IP_SET \
     --enable CONFIG_IP_SET_HASH_IP \
     --enable CONFIG_IP_SET_HASH_NET \
-    --enable CONFIG_NF_TABLES \
-    --enable CONFIG_NF_TABLES_INET \
-    --enable CONFIG_NFT_CT \
-    --enable CONFIG_NFT_NAT \
-    --enable CONFIG_NFT_MASQ \
-    --enable CONFIG_NFT_TPROXY \
     --enable CONFIG_NET_SCH_CAKE \
     --enable CONFIG_NET_SCH_FQ_CODEL \
-    --enable CONFIG_CIFS
+    --enable CONFIG_CIFS \
+    --enable CONFIG_CIFS_XATTR
 fi
 
 if [[ "$EXTRA_PACKS" == *"ntsync"* ]]; then

@@ -158,6 +158,68 @@ KERNEL_STR="${ARTIFACT_TAG_PREFIX} ${KERNEL_RELEASE} (${ROOT_IMPL}"
 [[ "$EXTRA_PACKS" == *"droidspaces"* ]] && KERNEL_STR="${KERNEL_STR}+DS"
 KERNEL_STR="${KERNEL_STR})"
 
+if [[ -z "$ANYKERNEL_URL" ]]; then
+  cat > "${AK3_DIR}/banner" <<'BANNEREOF'
+==================================================
+  Yet Another Kernel Builder
+==================================================
+BANNEREOF
+
+  cat > "${AK3_DIR}/anykernel.sh" <<'AK3EOF'
+### AnyKernel3 Ramdisk Mod Script
+## osm0sis @ xda-developers
+
+### AnyKernel setup
+# global properties
+properties() { '
+kernel.string=Yet Another Kernel Builder
+do.devicecheck=0
+do.modules=0
+do.systemless=0
+do.cleanup=1
+do.cleanuponabort=0
+do.check_boot_version=0
+device.name1=
+device.name2=
+device.name3=
+device.name4=
+device.name5=
+supported.versions=
+supported.patchlevels=
+supported.vendorpatchlevels=
+keycheck.timeout=10
+'; } # end properties
+
+### AnyKernel install
+## boot shell variables
+block=boot
+is_slot_device=auto
+ramdisk_compression=auto
+patch_vbmeta_flag=auto
+no_magisk_check=1
+
+# import functions/variables and setup patching - see for reference (DO NOT REMOVE)
+. tools/ak3-core.sh
+
+ui_print " "
+ui_print "  -> Flashing kernel image..."
+
+# boot install
+split_boot
+
+if [ -f "$SPLITIMG/ramdisk.cpio" ]; then
+    unpack_ramdisk
+    write_boot
+else
+    flash_boot
+fi
+
+ui_print " "
+ui_print "Done! Built with yet-another-kernel-builder."
+ui_print " "
+AK3EOF
+fi
+
 if grep -q '^kernel\.string=' "${AK3_DIR}/anykernel.sh"; then
   sed -i "s|^kernel\.string=.*|kernel.string=${KERNEL_STR}|" "${AK3_DIR}/anykernel.sh"
 fi
