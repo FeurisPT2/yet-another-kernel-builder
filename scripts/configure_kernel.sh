@@ -4,6 +4,7 @@ set -euo pipefail
 WORKDIR="${WORKDIR:-$PWD}"
 KERNEL_DIR="${KERNEL_DIR:-$WORKDIR/common}"
 OUT_DIR="${OUT_DIR:-$WORKDIR/out}"
+GKI_VERSION="${GKI_VERSION:-}"
 ROOT_IMPL="${ROOT_IMPL:-sukisu-nova}"
 ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_KPM="${ENABLE_KPM:-true}"
@@ -202,14 +203,18 @@ if [[ "$EXTRA_PACKS" == *"droidspaces"* ]]; then
     --enable CONFIG_BINFMT_SCRIPT \
     --enable CONFIG_BINFMT_ELF \
     --enable CONFIG_CGROUPS \
-    --enable CONFIG_CGROUP_DEVICE \
-    --enable CONFIG_CGROUP_PIDS \
     --enable CONFIG_MEMCG \
     --enable CONFIG_BRIDGE \
     --enable CONFIG_VETH \
     --enable CONFIG_MACVLAN \
     --enable CONFIG_NETFILTER_XT_MATCH_ADDRTYPE \
     --enable CONFIG_NETFILTER_XT_MATCH_CONNTRACK
+  # CGROUP_DEVICE / CGROUP_PIDS change struct css_set / task_struct -> break GKI KMI
+  if [[ "$GKI_VERSION" == kernel-* ]]; then
+    "$CFG_TOOL" --file "$DEFCONFIG" \
+      --enable CONFIG_CGROUP_DEVICE \
+      --enable CONFIG_CGROUP_PIDS
+  fi
 fi
 
 case "$LTO_MODE" in

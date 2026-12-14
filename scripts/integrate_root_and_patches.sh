@@ -543,10 +543,10 @@ setup_droidspaces() {
       fi
       ;;
     android15-6.6|android14-6.1|android14-5.15|android13-5.15)
-      require_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
+      require_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
       ;;
     android12-5.10|android13-5.10)
-      require_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
+      require_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch"
       require_apply_patch "DroidSpaces posix_mqueue kABI (5.10)" "${ds_patches}/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch"
       ;;
     kernel-4.19|kernel-5.4)
