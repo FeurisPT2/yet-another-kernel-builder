@@ -64,31 +64,19 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 
 ---
 
-## 4. Làm việc với `boot.img` (2 chế độ)
+## 4. Hai Workflow chính
 
-### Cách 1: Chuyển nhanh `boot.img` → `AnyKernel3.zip` (~30 giây)
-Dùng workflow **Convert boot.img to AnyKernel3 (Fast + Optional KernelPatch)** (`.github/workflows/boot-to-anykernel3.yml`):
-- Truyền `boot_img_url` (link trực tiếp `boot.img` gốc hoặc GKI đã build sẵn).
-- Tự động giải nén `kernel` (`raw` / `gz` / `lz4`), đọc `uname -r`, đóng gói thành `WildKernels/AnyKernel3` (`gki-2.0`) `.zip` và xuất kèm `repacked-boot.img` (giữ nguyên header & kiểu nén gốc).
-- Tùy chọn vá nhị phân ngay vào `Image`:
-  - `patch_kernelpatch=true` + `kpatch_superkey`: vá **bmax121/KernelPatch** (dùng với **APatch / Aster / FolkPatch**).
-  - `patch_sukisu_kpm=true`: vá `patch_linux` để nạp `.kpm` trên SukiSU.
+### 1) Build GKI Kernel (Root + SUSFS + Stealth)
+File: `.github/workflows/build-gki-kernel.yml`
+- Biên dịch nhân GKI chuẩn từ AOSP `https://android.googlesource.com/kernel/common` (7 dòng từ `android12-5.10` đến `android16-6.12`).
+- Hỗ trợ chọn `gki_version = auto` kèm `stock_boot_url`: tự đọc chuỗi `Linux version ...` và `os_patch_level` trong `boot.img` gốc để tự chọn đúng dòng GKI và nhánh KMI tháng (`androidXX-X.XX-YYYY-MM`, fallback `-lts`).
+- Xuất ra `*-AnyKernel3.zip`, GKI v4 `boot*.img`, và `*-stock-repacked-boot.img` (nếu có `stock_boot_url`).
 
-### Cách 2: Tự nhận diện KMI từ `stock_boot_url` khi Build từ Source
-Trong workflow **Build GKI Kernel (Root + SUSFS + Stealth)**:
-- Chọn `gki_version = auto` và điền `stock_boot_url`.
-- `scripts/detect_boot_info.sh` sẽ tự đọc chuỗi `Linux version ...` và `os_patch_level` trong `boot.img` gốc, tự chọn đúng dòng GKI (`android14-6.1`, `android15-6.6`, ...) và (khi `auto_match_kmi_branch=true`) tự khớp nhánh KMI theo tháng (`android14-6.1-YYYY-MM`, fallback `-lts`).
-- Cuối build xuất ra đủ cả `*-AnyKernel3.zip` lẫn `*-stock-repacked-boot.img`.
-
-### So sánh: Vá KernelPatch (binary) vs Biên dịch từ Source (SUSFS + BBG)
-
-| Tiêu chí | Vá `KernelPatch` trên `boot.img` gốc | Compile từ Source (KernelSU / SukiSU + SUSFS + BBG) |
-| :--- | :--- | :--- |
-| **Thời gian chạy CI** | ~30 giây | ~15–25 phút |
-| **Độ khớp KMI / module hãng** | 100% giữ nguyên `Image` gốc của Xiaomi | Khớp theo nhánh AOSP KMI + xóa `abi_gki_protected_exports_*` |
-| **Hỗ trợ Root & KPM** | Có (**APatch / Aster / FolkPatch**, nạp `.kpm`, inline/syscall hook) | Có đầy đủ (**SukiSU-Nova / KernelSU-Next / 13 fork**, hỗ trợ KPM ở SukiSU/KazeSU) |
-| **SUSFS & Baseband-guard** | **Không** (do chỉ vá nhị phân `Image`, không sửa source VFS/LSM) | **Có đầy đủ** (`SUSFS`, `Baseband-guard`, `fake_config`, `hide_adb_jdwp_sockets`...) |
-| **Phù hợp với** | Cần root nhanh + giữ nguyên 100% kernel hãng, hoặc dùng `.kpm` | Cần **ẩn root tối đa** cho app Ngân hàng VN, VNeID, Play Integrity |
+### 2) Build Custom Kernel Source to AnyKernel3 (từ Source URL riêng)
+File: `.github/workflows/build-custom-source.yml`
+- Nhập trực tiếp **Git `kernel_source_url`** (kernel Xiaomi/OEM, kernel tùy biến, cả các cây `4.19` / `5.4` / `5.10`–`6.12`), **`kernel_branch`**, **`kernel_subdir`** (nếu mã nguồn nằm trong thư mục con như `common`) và **`defconfig`** (ví dụ `gki_defconfig` hoặc `vendor/kalama_defconfig`).
+- Tùy chọn tích hợp đầy đủ **15 Root Management**, **SUSFS**, **NoMount-Suite (`CONFIG_NOMOUNT=y`)**, **Baseband-guard**, **KPM**, **WildKernels Stealth Patches**, **LZ4KD**, **BBR**, **LTO**.
+- Tự động đóng gói ra **`*-AnyKernel3.zip`** (dùng `anykernel_url` riêng nếu nhập, hoặc mặc định `WildKernels/AnyKernel3` nhánh `gki-2.0`) — không cần `boot.img`.
 
 ---
 
@@ -119,6 +107,6 @@ git remote add origin https://github.com/<username>/<repo>.git
 git push -u origin main
 ```
 
-Sau khi push, vào tab **Actions** trên GitHub, chọn **Build GKI Kernel (Root + SUSFS + Stealth)** hoặc **Convert boot.img to AnyKernel3 (Fast + Optional KernelPatch)** → **Run workflow**, điền cấu hình và tải kết quả ở **Artifacts** hoặc **Releases**.
+Sau khi push, vào tab **Actions** trên GitHub, chọn **Build GKI Kernel (Root + SUSFS + Stealth)** hoặc **Build Custom Kernel Source to AnyKernel3** → **Run workflow**, điền cấu hình và tải kết quả ở **Artifacts** hoặc **Releases**.
 
 > **Ghi chú Antigravity Skills**: `find-skills` và bộ `ponytail` được cài trong `.agents/skills/`; plugin **Superpowers** cài từ Antigravity Marketplace.

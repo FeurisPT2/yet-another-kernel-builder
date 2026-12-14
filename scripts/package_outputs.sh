@@ -19,12 +19,23 @@ LTO_MODE="${LTO_MODE:-thin}"
 KPATCH_SUPERKEY="${KPATCH_SUPERKEY:-}"
 STOCK_BOOT_URL="${STOCK_BOOT_URL:-}"
 CUSTOM_KPM_URLS="${CUSTOM_KPM_URLS:-}"
+ANYKERNEL_URL="${ANYKERNEL_URL:-}"
+SKIP_BOOT_IMG="${SKIP_BOOT_IMG:-false}"
+ARTIFACT_TAG_PREFIX="${ARTIFACT_TAG_PREFIX:-GKI}"
+KERNEL_SOURCE_URL="${KERNEL_SOURCE_URL:-}"
 
-IMAGE_SRC="${OUT_DIR}/arch/arm64/boot/Image"
-if [[ ! -s "$IMAGE_SRC" ]]; then
-  echo "[ERROR] Compiled kernel Image not found at ${IMAGE_SRC}" >&2
+IMAGE_SRC=""
+for candidate in Image Image.gz-dtb Image.gz; do
+  if [[ -s "${OUT_DIR}/arch/arm64/boot/${candidate}" ]]; then
+    IMAGE_SRC="${OUT_DIR}/arch/arm64/boot/${candidate}"
+    break
+  fi
+done
+if [[ -z "$IMAGE_SRC" ]]; then
+  echo "[ERROR] Compiled kernel image (Image / Image.gz-dtb / Image.gz) not found under ${OUT_DIR}/arch/arm64/boot/" >&2
   exit 1
 fi
+IMAGE_BASENAME="$(basename "$IMAGE_SRC")"
 
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
@@ -32,7 +43,7 @@ mkdir -p "$DIST_DIR"
 PKG_DIR="${WORKDIR}/pkg_stage"
 rm -rf "$PKG_DIR"
 mkdir -p "$PKG_DIR"
-cp -f "$IMAGE_SRC" "${PKG_DIR}/Image"
+cp -f "$IMAGE_SRC" "${PKG_DIR}/${IMAGE_BASENAME}"
 
 KERNEL_RELEASE=""
 if [[ -f "${OUT_DIR}/include/config/kernel.release" ]]; then
@@ -42,7 +53,7 @@ else
 fi
 
 # Build artifact filename prefix
-ARTIFACT_PREFIX="GKI-${GKI_VERSION}-${KERNEL_RELEASE}-${ROOT_IMPL}"
+ARTIFACT_PREFIX="${ARTIFACT_TAG_PREFIX}-${GKI_VERSION}-${KERNEL_RELEASE}-${ROOT_IMPL}"
 if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
   ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-SUSFS"
 fi
@@ -55,7 +66,8 @@ fi
 [[ "$ENABLE_STEALTH_PATCHES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-STEALTH"
 [[ "$ENABLE_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
 
-# 1. Binary kernel image patching (KPM for SukiSU/KazeSU OR KernelPatch for APatch/Aster/FolkPatch)
+# 1. Binary kernel image patching (requires raw Image)
+if [[ "$IMAGE_BASENAME" == "Image" ]]; then
 if [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
   if [[ -z "$KPATCH_SUPERKEY" ]]; then
     echo "[ERROR] KPATCH_SUPERKEY is required when ROOT_IMPL=apatch-kernelpatch" >&2
@@ -108,12 +120,18 @@ echo "[+] Generating Image.gz and Image.lz4..."
   gzip -9 -k -f Image
   lz4 -l -12 --favor-decSpeed -f Image Image.lz4
 )
+else
+  echo "[WARN] Compiled output is ${IMAGE_BASENAME} (not raw Image); skipping KernelPatch/KPM/boot.img compression."
+fi
 
-# 3. AnyKernel3 zip (prefer WildKernels/AnyKernel3 branch gki-2.0)
+# 3. AnyKernel3 zip (custom ANYKERNEL_URL or WildKernels/AnyKernel3 branch gki-2.0)
 echo "[+] Packaging AnyKernel3 zip..."
 AK3_CACHE="${WORKDIR}/Wild_AnyKernel3"
 rm -rf "$AK3_CACHE"
-if ! git clone --depth=1 -b gki-2.0 https://github.com/WildKernels/AnyKernel3.git "$AK3_CACHE"; then
+if [[ -n "$ANYKERNEL_URL" ]]; then
+  echo "[+] Cloning custom AnyKernel3 from ${ANYKERNEL_URL}..."
+  git clone --depth=1 "$ANYKERNEL_URL" "$AK3_CACHE"
+elif ! git clone --depth=1 -b gki-2.0 https://github.com/WildKernels/AnyKernel3.git "$AK3_CACHE"; then
   echo "[WARN] Failed to clone WildKernels/AnyKernel3 (gki-2.0); falling back to SukiSU_patch/AnyKernel3"
   if [[ ! -d "${WORKDIR}/SukiSU_patch/AnyKernel3" ]]; then
     git clone --depth=1 https://github.com/SukiSU-Ultra/SukiSU_patch.git "${WORKDIR}/SukiSU_patch"
@@ -125,7 +143,7 @@ AK3_DIR="${PKG_DIR}/AnyKernel3"
 cp -r "$AK3_CACHE" "$AK3_DIR"
 rm -rf "${AK3_DIR}/.git"
 
-KERNEL_STR="GKI ${KERNEL_RELEASE} (${ROOT_IMPL}"
+KERNEL_STR="${ARTIFACT_TAG_PREFIX} ${KERNEL_RELEASE} (${ROOT_IMPL}"
 [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+SUSFS"
 [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]] && KERNEL_STR="${KERNEL_STR}+KPM"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+KP"
@@ -136,12 +154,13 @@ KERNEL_STR="${KERNEL_STR})"
 if grep -q '^kernel\.string=' "${AK3_DIR}/anykernel.sh"; then
   sed -i "s|^kernel\.string=.*|kernel.string=${KERNEL_STR}|" "${AK3_DIR}/anykernel.sh"
 fi
-cp -f "${PKG_DIR}/Image" "${AK3_DIR}/Image"
+cp -f "${PKG_DIR}/${IMAGE_BASENAME}" "${AK3_DIR}/${IMAGE_BASENAME}"
 (
   cd "$AK3_DIR"
   zip -r9 "${DIST_DIR}/${ARTIFACT_PREFIX}-AnyKernel3.zip" . -x '*.git*' 'README.md' '*placeholder'
 )
 
+if [[ "$SKIP_BOOT_IMG" != "true" && "$IMAGE_BASENAME" == "Image" ]]; then
 # 4. GKI boot.img (header v4)
 echo "[+] Generating GKI v4 boot images..."
 MKBOOTIMG_DIR="${WORKDIR}/mkbootimg"
@@ -250,6 +269,9 @@ print(f"[+] Repacked stock boot.img -> {out_img}")
 PYEOF
   fi
 fi
+else
+  echo "[+] Skipping boot.img generation (SKIP_BOOT_IMG=${SKIP_BOOT_IMG}, IMAGE_BASENAME=${IMAGE_BASENAME})"
+fi
 
 # 6. Optional custom .kpm modules
 if [[ -n "$CUSTOM_KPM_URLS" ]]; then
@@ -268,7 +290,7 @@ if [[ -n "$CUSTOM_KPM_URLS" ]]; then
 fi
 
 # 7. Copy raw Image & config
-cp -f "${PKG_DIR}/Image" "${DIST_DIR}/${ARTIFACT_PREFIX}-Image"
+cp -f "${PKG_DIR}/${IMAGE_BASENAME}" "${DIST_DIR}/${ARTIFACT_PREFIX}-${IMAGE_BASENAME}"
 cp -f "${OUT_DIR}/.config" "${DIST_DIR}/${ARTIFACT_PREFIX}.config"
 
 # 8. Generate SHA256SUMS.txt & BUILD_INFO.md
@@ -305,10 +327,16 @@ if [[ -n "${DETECTED_UNAME:-}" ]]; then
   STOCK_DETECT_LINE="- **Detected Stock Kernel**: \`${DETECTED_UNAME}\` (compression: \`${DETECTED_COMPRESSION:-unknown}\`, patch level: \`${DETECTED_OS_PATCH_LEVEL:-unknown}\`)"
 fi
 
-cat > "${DIST_DIR}/BUILD_INFO.md" <<EOF
-# GKI Kernel Build Report
+SOURCE_URL_LINE=""
+if [[ -n "${KERNEL_SOURCE_URL:-}" ]]; then
+  SOURCE_URL_LINE="- **Kernel Source URL**: \`${KERNEL_SOURCE_URL}\`"
+fi
 
-- **GKI Version**: \`${GKI_VERSION}\`
+cat > "${DIST_DIR}/BUILD_INFO.md" <<EOF
+# Kernel Build Report
+
+${SOURCE_URL_LINE}
+- **Target Series**: \`${GKI_VERSION}\`
 - **Kernel Release**: \`${KERNEL_RELEASE}\`
 ${STOCK_DETECT_LINE}
 - **Feature Preset**: \`${FEATURE_PRESET}\`

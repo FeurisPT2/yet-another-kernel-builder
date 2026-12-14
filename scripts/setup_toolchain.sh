@@ -12,7 +12,7 @@ resolve_clang_revision() {
   fi
 
   case "$GKI_VERSION" in
-    android12-5.10|android13-5.10) echo "clang-r416183b" ;;
+    kernel-4.19|kernel-5.4|android12-5.10|android13-5.10) echo "clang-r416183b" ;;
     android13-5.15|android14-5.15) echo "clang-r450784e" ;;
     android14-6.1)                 echo "clang-r487747c" ;;
     android15-6.6)                 echo "clang-r510928" ;;

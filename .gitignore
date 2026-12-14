@@ -11,6 +11,7 @@ NoMount-Suite/
 Wild_patches/
 Wild_AnyKernel3/
 AnyKernel3/
+src_repo/
 mkbootimg/
 pkg_stage/
 ak3_stage/

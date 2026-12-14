@@ -1,0 +1,408 @@
+name: Build Custom Kernel Source to AnyKernel3
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_source_url:
+        description: "Git URL of custom/OEM kernel repository (e.g. https://github.com/org/kernel.git)"
+        required: true
+        type: string
+      kernel_branch:
+        description: "Branch, tag, or commit SHA (empty = repo default branch)"
+        required: false
+        default: ""
+        type: string
+      kernel_subdir:
+        description: "Optional subdirectory containing kernel root (e.g. common)"
+        required: false
+        default: ""
+        type: string
+      defconfig:
+        description: "Defconfig path under arch/arm64/configs/ (e.g. gki_defconfig or vendor/foo_defconfig)"
+        required: true
+        default: "gki_defconfig"
+        type: string
+      gki_series:
+        description: "Target Kernel / SUSFS / Clang series"
+        required: true
+        default: "android14-6.1"
+        type: choice
+        options:
+          - android16-6.12
+          - android15-6.6
+          - android14-6.1
+          - android14-5.15
+          - android13-5.15
+          - android13-5.10
+          - android12-5.10
+          - kernel-5.4
+          - kernel-4.19
+      clang_override:
+        description: "Optional AOSP Clang revision override (e.g. clang-r487747c)"
+        required: false
+        default: ""
+        type: string
+      root_impl:
+        description: "Root Implementation (awesome-android-root + WildKernels)"
+        required: true
+        default: "sukisu-nova"
+        type: choice
+        options:
+          - sukisu-nova
+          - kernelsu-next
+          - bakasu
+          - finasu
+          - kazesu
+          - kowsu
+          - rksu
+          - xeckernel
+          - yukisu
+          - sakisu
+          - wild-ksu
+          - kernelsu
+          - mksu
+          - apatch-kernelpatch
+          - none
+      root_branch_override:
+        description: "Optional root repo branch or commit SHA override"
+        required: false
+        default: ""
+        type: string
+      feature_preset:
+        description: "Feature Preset (stealth-max recommended for Xiaomi / VN banking)"
+        required: true
+        default: "stealth-max"
+        type: choice
+        options:
+          - stealth-max
+          - full
+          - minimal-root
+          - custom
+      enable_susfs:
+        description: "[custom] Integrate SUSFS root-hiding patches"
+        required: false
+        default: true
+        type: boolean
+      enable_nomount:
+        description: "[custom] Integrate NoMount-Suite Prism engine (CONFIG_NOMOUNT=y) before SUSFS"
+        required: false
+        default: true
+        type: boolean
+      enable_kpm:
+        description: "[custom] Enable KPM (patch_linux) for SukiSU-Nova / KazeSU"
+        required: false
+        default: true
+        type: boolean
+      enable_bbg:
+        description: "[custom] Integrate Baseband-guard LSM protection"
+        required: false
+        default: true
+        type: boolean
+      enable_stealth_patches:
+        description: "[custom] Apply WildKernels anti-detection patches (fake_config, adb/jdwp, unicode, 69_hide)"
+        required: false
+        default: true
+        type: boolean
+      enable_lz4kd:
+        description: "[custom] Enable ZRAM/LZ4KD compression patch"
+        required: false
+        default: false
+        type: boolean
+      enable_bbr:
+        description: "[custom] Enable TCP BBR congestion control"
+        required: false
+        default: true
+        type: boolean
+      lto_mode:
+        description: "Clang LTO Mode"
+        required: true
+        default: "thin"
+        type: choice
+        options:
+          - thin
+          - full
+          - none
+      kernel_suffix:
+        description: "Optional Kernel LOCALVERSION suffix (leave empty for stealth)"
+        required: false
+        default: ""
+        type: string
+      kpatch_superkey:
+        description: "SuperKey for apatch-kernelpatch (required only if root_impl=apatch-kernelpatch)"
+        required: false
+        default: ""
+        type: string
+      anykernel_url:
+        description: "Optional custom AnyKernel3 Git URL (defaults to WildKernels/AnyKernel3 gki-2.0)"
+        required: false
+        default: ""
+        type: string
+      create_release:
+        description: "Publish artifacts to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Custom Source (${{ inputs.gki_series }} / ${{ inputs.root_impl }})
+    runs-on: ubuntu-24.04
+
+    env:
+      WORKDIR: ${{ github.workspace }}
+      OUT_DIR: ${{ github.workspace }}/out
+      DIST_DIR: ${{ github.workspace }}/out_dist
+      TOOLCHAIN_DIR: ${{ github.workspace }}/toolchains/clang
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      KERNEL_SOURCE_URL: ${{ inputs.kernel_source_url }}
+      KERNEL_BRANCH: ${{ inputs.kernel_branch }}
+      KERNEL_SUBDIR: ${{ inputs.kernel_subdir }}
+      DEFCONFIG_NAME: ${{ inputs.defconfig }}
+      GKI_VERSION: ${{ inputs.gki_series }}
+      CLANG_OVERRIDE: ${{ inputs.clang_override }}
+      ROOT_IMPL: ${{ inputs.root_impl }}
+      ROOT_BRANCH_OVERRIDE: ${{ inputs.root_branch_override }}
+      FEATURE_PRESET: ${{ inputs.feature_preset }}
+      LTO_MODE: ${{ inputs.lto_mode }}
+      KERNEL_SUFFIX: ${{ inputs.kernel_suffix }}
+      KPATCH_SUPERKEY: ${{ inputs.kpatch_superkey }}
+      ANYKERNEL_URL: ${{ inputs.anykernel_url }}
+      SKIP_BOOT_IMG: "true"
+      ARTIFACT_TAG_PREFIX: "Custom"
+
+    steps:
+      - name: Mask sensitive inputs
+        run: |
+          if [[ -n "${KPATCH_SUPERKEY:-}" ]]; then
+            echo "::add-mask::${KPATCH_SUPERKEY}"
+          fi
+
+      - name: Free disk space and setup 6 GB swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 6G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          df -h
+          free -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc binutils-aarch64-linux-gnu bison build-essential ccache cpio curl \
+            dwarves flex gawk git jq libelf-dev libssl-dev lld lz4 patch \
+            python3 unzip zip zstd xz-utils
+
+      - name: Configure git identity
+        run: |
+          git config --global user.name "build-user"
+          git config --global user.email "build-user@localhost"
+
+      - name: Resolve feature preset
+        run: |
+          case "${{ inputs.feature_preset }}" in
+            stealth-max)
+              {
+                echo "ENABLE_SUSFS=true"
+                echo "ENABLE_NOMOUNT=true"
+                echo "ENABLE_KPM=false"
+                echo "ENABLE_BBG=true"
+                echo "ENABLE_STEALTH_PATCHES=true"
+                echo "ENABLE_LZ4KD=false"
+                echo "ENABLE_BBR=true"
+              } >> "$GITHUB_ENV"
+              ;;
+            full)
+              {
+                echo "ENABLE_SUSFS=true"
+                echo "ENABLE_NOMOUNT=true"
+                echo "ENABLE_KPM=true"
+                echo "ENABLE_BBG=true"
+                echo "ENABLE_STEALTH_PATCHES=true"
+                echo "ENABLE_LZ4KD=true"
+                echo "ENABLE_BBR=true"
+              } >> "$GITHUB_ENV"
+              ;;
+            minimal-root)
+              {
+                echo "ENABLE_SUSFS=true"
+                echo "ENABLE_NOMOUNT=false"
+                echo "ENABLE_KPM=false"
+                echo "ENABLE_BBG=false"
+                echo "ENABLE_STEALTH_PATCHES=false"
+                echo "ENABLE_LZ4KD=false"
+                echo "ENABLE_BBR=false"
+              } >> "$GITHUB_ENV"
+              ;;
+            custom)
+              {
+                echo "ENABLE_SUSFS=${{ inputs.enable_susfs }}"
+                echo "ENABLE_NOMOUNT=${{ inputs.enable_nomount }}"
+                echo "ENABLE_KPM=${{ inputs.enable_kpm }}"
+                echo "ENABLE_BBG=${{ inputs.enable_bbg }}"
+                echo "ENABLE_STEALTH_PATCHES=${{ inputs.enable_stealth_patches }}"
+                echo "ENABLE_LZ4KD=${{ inputs.enable_lz4kd }}"
+                echo "ENABLE_BBR=${{ inputs.enable_bbr }}"
+              } >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "[ERROR] Unknown feature_preset: ${{ inputs.feature_preset }}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Cache AOSP Clang toolchain
+        id: cache-clang
+        uses: actions/cache@v4
+        with:
+          path: toolchains/clang
+          key: clang-${{ inputs.gki_series }}-${{ inputs.clang_override || 'default' }}
+
+      - name: Setup AOSP Clang toolchain
+        run: |
+          chmod +x scripts/*.sh
+          bash scripts/setup_toolchain.sh
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-${{ inputs.feature_preset }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-${{ inputs.feature_preset }}-
+            ccache-custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-
+            ccache-custom-${{ inputs.gki_series }}-
+
+      - name: Clone custom kernel source
+        run: |
+          SRC_REPO="${WORKDIR}/src_repo"
+          rm -rf "$SRC_REPO"
+          if [[ -n "$KERNEL_BRANCH" ]]; then
+            echo "[+] Cloning ${KERNEL_SOURCE_URL} (ref: ${KERNEL_BRANCH})..."
+            if ! git clone --depth=1 --recursive -b "$KERNEL_BRANCH" "$KERNEL_SOURCE_URL" "$SRC_REPO" 2>/dev/null; then
+              echo "[+] Ref ${KERNEL_BRANCH} is not a branch; cloning default branch and checking out commit..."
+              rm -rf "$SRC_REPO"
+              git clone --depth=50 --recursive "$KERNEL_SOURCE_URL" "$SRC_REPO"
+              (
+                cd "$SRC_REPO"
+                git fetch --depth=50 origin "$KERNEL_BRANCH" || true
+                git checkout "$KERNEL_BRANCH"
+                git submodule update --init --recursive
+              )
+            fi
+          else
+            echo "[+] Cloning ${KERNEL_SOURCE_URL} (default branch)..."
+            git clone --depth=1 --recursive "$KERNEL_SOURCE_URL" "$SRC_REPO"
+          fi
+
+          if [[ -n "$KERNEL_SUBDIR" ]]; then
+            RESOLVED_KERNEL_DIR="${SRC_REPO}/${KERNEL_SUBDIR}"
+          else
+            RESOLVED_KERNEL_DIR="$SRC_REPO"
+          fi
+
+          if [[ ! -d "$RESOLVED_KERNEL_DIR" ]]; then
+            echo "[ERROR] Kernel directory not found at ${RESOLVED_KERNEL_DIR}" >&2
+            exit 1
+          fi
+          echo "KERNEL_DIR=${RESOLVED_KERNEL_DIR}" >> "$GITHUB_ENV"
+
+      - name: Integrate root implementation and patches
+        run: bash scripts/integrate_root_and_patches.sh
+
+      - name: Scan patch rejects
+        if: always()
+        run: |
+          mkdir -p patch-rejects
+          find "${KERNEL_DIR}" "${WORKDIR}/KernelSU" -name '*.rej' 2>/dev/null | while read -r rej; do
+            cp --parents "$rej" patch-rejects/ || true
+          done
+          if [[ -z "$(find patch-rejects -type f 2>/dev/null)" ]]; then
+            rm -rf patch-rejects
+          fi
+
+      - name: Upload patch rejects
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-rejects-${{ github.run_number }}
+          path: patch-rejects/
+          if-no-files-found: ignore
+
+      - name: Configure kernel defconfig
+        run: bash scripts/configure_kernel.sh
+
+      - name: Compile custom kernel
+        run: |
+          mkdir -p /tmp/ccache-bin
+          cat > /tmp/ccache-bin/clang <<EOF
+          #!/usr/bin/env bash
+          exec ccache "${TOOLCHAIN_DIR}/bin/clang" "\$@"
+          EOF
+          cat > /tmp/ccache-bin/clang++ <<EOF
+          #!/usr/bin/env bash
+          exec ccache "${TOOLCHAIN_DIR}/bin/clang++" "\$@"
+          EOF
+          chmod +x /tmp/ccache-bin/clang /tmp/ccache-bin/clang++
+
+          export PATH="/tmp/ccache-bin:${TOOLCHAIN_DIR}/bin:${PATH}"
+          export KBUILD_BUILD_USER="build-user"
+          export KBUILD_BUILD_HOST="build-host"
+          export KBUILD_BUILD_TIMESTAMP="$(git -C "$KERNEL_DIR" show -s --format=%cd)"
+
+          ccache --max-size=4G
+          ccache --zero-stats || true
+
+          MAKE_ARGS=(
+            -C "$KERNEL_DIR"
+            O="$OUT_DIR"
+            ARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CROSS_COMPILE=aarch64-linux-gnu-
+          )
+
+          read -ra DEFCONFIG_ARR <<< "$DEFCONFIG_NAME"
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" "${DEFCONFIG_ARR[@]}"
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" olddefconfig
+          make -j"$(nproc)" "${MAKE_ARGS[@]}" Image
+
+          ccache --show-stats
+
+      - name: Package AnyKernel3 output
+        run: bash scripts/package_outputs.sh
+
+      - name: Publish build summary
+        run: |
+          if [[ -f "${DIST_DIR}/BUILD_INFO.md" ]]; then
+            cat "${DIST_DIR}/BUILD_INFO.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-${{ github.run_number }}
+          path: out_dist/
+          retention-days: 14
+
+      - name: Create GitHub Release
+        if: inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-${{ github.run_number }}
+          name: "Custom ${{ inputs.gki_series }} (${{ inputs.root_impl }}) #${{ github.run_number }}"
+          body_path: out_dist/BUILD_INFO.md
+          files: |
+            out_dist/*.zip
+            out_dist/*.config
+            out_dist/*-Image*
+            out_dist/SHA256SUMS.txt
+            out_dist/BUILD_INFO.md

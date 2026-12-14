@@ -11,12 +11,14 @@ ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
 LTO_MODE="${LTO_MODE:-thin}"
 KERNEL_SUFFIX="${KERNEL_SUFFIX:-}"
+DEFCONFIG_NAME="${DEFCONFIG_NAME:-gki_defconfig}"
 
-DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/gki_defconfig"
+PRIMARY_DEFCONFIG="${DEFCONFIG_NAME%% *}"
+DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/${PRIMARY_DEFCONFIG}"
 CFG_TOOL="${KERNEL_DIR}/scripts/config"
 
 if [[ ! -f "$DEFCONFIG" ]]; then
-  echo "[ERROR] gki_defconfig not found at ${DEFCONFIG}" >&2
+  echo "[ERROR] ${PRIMARY_DEFCONFIG} not found at ${DEFCONFIG}" >&2
   exit 1
 fi
 
@@ -158,4 +160,4 @@ if [[ -f "${KERNEL_DIR}/scripts/setlocalversion" ]]; then
   sed -i 's/-dirty//g' "${KERNEL_DIR}/scripts/setlocalversion"
 fi
 
-echo "[+] gki_defconfig configuration complete."
+echo "[+] ${PRIMARY_DEFCONFIG} configuration complete."

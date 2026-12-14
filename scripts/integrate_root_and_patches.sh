@@ -26,6 +26,8 @@ echo "KERNEL_COMMIT=${KERNEL_COMMIT}" >> "$VERSIONS_FILE"
 
 resolve_kver() {
   case "$GKI_VERSION" in
+    kernel-4.19)                   echo "4.19" ;;
+    kernel-5.4)                    echo "5.4" ;;
     android12-5.10|android13-5.10) echo "5.10" ;;
     android13-5.15|android14-5.15) echo "5.15" ;;
     android14-6.1)                 echo "6.1" ;;
@@ -232,7 +234,12 @@ setup_susfs() {
     return 0
   fi
 
-  local susfs_branch="gki-${GKI_VERSION}"
+  local susfs_branch
+  if [[ "$GKI_VERSION" == kernel-* ]]; then
+    susfs_branch="${GKI_VERSION}"
+  else
+    susfs_branch="gki-${GKI_VERSION}"
+  fi
   rm -rf "${WORKDIR}/susfs4ksu"
   echo "[+] Cloning susfs4ksu (branch: ${susfs_branch})..."
   if [[ -n "$SUSFS_COMMIT_OVERRIDE" ]]; then
@@ -271,7 +278,12 @@ setup_susfs() {
     echo "[+] ${ROOT_IMPL} already includes native SUSFS integration; skipping 10_enable_susfs_for_ksu.patch."
   fi
 
-  local gki_patch="${WORKDIR}/susfs4ksu/kernel_patches/50_add_susfs_in_gki-${GKI_VERSION}.patch"
+  local gki_patch
+  gki_patch="$(find "${WORKDIR}/susfs4ksu/kernel_patches" -maxdepth 1 -name '50_add_susfs_*.patch' | head -n1)"
+  if [[ -z "$gki_patch" || ! -f "$gki_patch" ]]; then
+    echo "[ERROR] 50_add_susfs_*.patch not found in susfs4ksu/kernel_patches (branch: ${susfs_branch})" >&2
+    exit 1
+  fi
   echo "[+] Applying ${gki_patch}..."
   (cd "$KERNEL_DIR" && patch -p1 --forward --fuzz=3 < "$gki_patch")
 }
@@ -302,7 +314,7 @@ setup_stealth_patches() {
   try_apply_patch "fake_config" "${WORKDIR}/Wild_patches/common/fake_config.patch"
   try_apply_patch "hide_adb_jdwp_sockets" "${WORKDIR}/Wild_patches/common/hide_adb_jdwp_sockets.patch"
 
-  if [[ "$KVER" == "5.10" || "$KVER" == "5.15" ]]; then
+  if [[ "$KVER" == "4.19" || "$KVER" == "5.4" || "$KVER" == "5.10" || "$KVER" == "5.15" ]]; then
     try_apply_patch "unicode_bypass_fix_6.1-" "${WORKDIR}/Wild_patches/common/unicode_bypass_fix_6.1-.patch"
     try_apply_patch "gki_ptrace" "${WORKDIR}/Wild_patches/gki_ptrace.patch"
   else
@@ -378,7 +390,12 @@ setup_nomount() {
   echo "NOMOUNT_COMMIT=${nomount_commit}" >> "$VERSIONS_FILE"
 
   local nm_int_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_kernel_integration.patch"
-  local nm_fionread_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_fionread_do_vfs_ioctl.patch"
+  local nm_fionread_patch
+  if [[ "$KVER" == "4.19" || "$KVER" == "5.4" ]]; then
+    nm_fionread_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_fionread_file_ioctl.patch"
+  else
+    nm_fionread_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_fionread_do_vfs_ioctl.patch"
+  fi
 
   echo "[+] Applying NoMount kernel integration patch (--fuzz=0, before SUSFS)..."
   (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward < "$nm_int_patch")
