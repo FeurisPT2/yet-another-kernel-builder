@@ -19,6 +19,10 @@ CFG_TOOL="${KERNEL_DIR}/scripts/config"
 
 if [[ ! -f "$DEFCONFIG" ]]; then
   echo "[ERROR] ${PRIMARY_DEFCONFIG} not found at ${DEFCONFIG}" >&2
+  if [[ -d "${KERNEL_DIR}/arch/arm64/configs" ]]; then
+    echo "[HINT] Available defconfigs under arch/arm64/configs/ (first 60):" >&2
+    find "${KERNEL_DIR}/arch/arm64/configs" -type f -printf '%P\n' | sort | head -n 60 >&2
+  fi
   exit 1
 fi
 

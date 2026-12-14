@@ -75,6 +75,11 @@ File: `.github/workflows/build-gki-kernel.yml`
 ### 2) Build Custom Kernel Source to AnyKernel3 (từ Source URL riêng)
 File: `.github/workflows/build-custom-source.yml`
 - Nhập trực tiếp **Git `kernel_source_url`** (kernel Xiaomi/OEM, kernel tùy biến, cả các cây `4.19` / `5.4` / `5.10`–`6.12`), **`kernel_branch`**, **`kernel_subdir`** (nếu mã nguồn nằm trong thư mục con như `common`) và **`defconfig`** (ví dụ `gki_defconfig` hoặc `vendor/kalama_defconfig`).
+- **Tính năng phụ cho Clone URL**:
+  - **Repo Private**: Thêm GitHub Secret `CUSTOM_REPO_TOKEN` (PAT có quyền `repo`) trong *Settings → Secrets and variables → Actions* để clone repo private.
+  - **`clone_submodules`**: Tự đồng bộ và init submodule an toàn (tự bỏ qua nếu có submodule chết link để không làm fail cả build).
+  - **`extra_clone_specs`**: Clone thêm repo phụ (driver/techpack) trực tiếp vào cây kernel theo cú pháp `url[@branch] -> relative/path` (ngăn cách bằng `;`, ví dụ: `https://github.com/org/qcacld-3.0.git@main -> drivers/staging/qcacld-3.0`).
+  - **Tự gợi ý `defconfig`**: Nếu nhập sai tên `defconfig`, log lỗi sẽ tự liệt kê danh sách file có sẵn trong `arch/arm64/configs/`.
 - Tùy chọn tích hợp đầy đủ **15 Root Management**, **SUSFS**, **NoMount-Suite (`CONFIG_NOMOUNT=y`)**, **Baseband-guard**, **KPM**, **WildKernels Stealth Patches**, **LZ4KD**, **BBR**, **LTO**.
 - Tự động đóng gói ra **`*-AnyKernel3.zip`** (dùng `anykernel_url` riêng nếu nhập, hoặc mặc định `WildKernels/AnyKernel3` nhánh `gki-2.0`) — không cần `boot.img`.
 

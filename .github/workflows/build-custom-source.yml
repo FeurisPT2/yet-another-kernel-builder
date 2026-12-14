@@ -17,6 +17,16 @@ on:
         required: false
         default: ""
         type: string
+      clone_submodules:
+        description: "Initialize git submodules after clone (safe fallback if a submodule fails)"
+        required: false
+        default: true
+        type: boolean
+      extra_clone_specs:
+        description: "Optional extra repos to clone into kernel tree: url[@branch] -> rel/path (separated by ';')"
+        required: false
+        default: ""
+        type: string
       defconfig:
         description: "Defconfig path under arch/arm64/configs/ (e.g. gki_defconfig or vendor/foo_defconfig)"
         required: true
@@ -160,6 +170,9 @@ jobs:
       KERNEL_SOURCE_URL: ${{ inputs.kernel_source_url }}
       KERNEL_BRANCH: ${{ inputs.kernel_branch }}
       KERNEL_SUBDIR: ${{ inputs.kernel_subdir }}
+      CLONE_SUBMODULES: ${{ inputs.clone_submodules }}
+      EXTRA_CLONE_SPECS: ${{ inputs.extra_clone_specs }}
+      CUSTOM_REPO_TOKEN: ${{ secrets.CUSTOM_REPO_TOKEN }}
       DEFCONFIG_NAME: ${{ inputs.defconfig }}
       GKI_VERSION: ${{ inputs.gki_series }}
       CLANG_OVERRIDE: ${{ inputs.clang_override }}
@@ -178,6 +191,9 @@ jobs:
         run: |
           if [[ -n "${KPATCH_SUPERKEY:-}" ]]; then
             echo "::add-mask::${KPATCH_SUPERKEY}"
+          fi
+          if [[ -n "${CUSTOM_REPO_TOKEN:-}" ]]; then
+            echo "::add-mask::${CUSTOM_REPO_TOKEN}"
           fi
 
       - name: Free disk space and setup 6 GB swap
@@ -282,38 +298,7 @@ jobs:
             ccache-custom-${{ inputs.gki_series }}-
 
       - name: Clone custom kernel source
-        run: |
-          SRC_REPO="${WORKDIR}/src_repo"
-          rm -rf "$SRC_REPO"
-          if [[ -n "$KERNEL_BRANCH" ]]; then
-            echo "[+] Cloning ${KERNEL_SOURCE_URL} (ref: ${KERNEL_BRANCH})..."
-            if ! git clone --depth=1 --recursive -b "$KERNEL_BRANCH" "$KERNEL_SOURCE_URL" "$SRC_REPO" 2>/dev/null; then
-              echo "[+] Ref ${KERNEL_BRANCH} is not a branch; cloning default branch and checking out commit..."
-              rm -rf "$SRC_REPO"
-              git clone --depth=50 --recursive "$KERNEL_SOURCE_URL" "$SRC_REPO"
-              (
-                cd "$SRC_REPO"
-                git fetch --depth=50 origin "$KERNEL_BRANCH" || true
-                git checkout "$KERNEL_BRANCH"
-                git submodule update --init --recursive
-              )
-            fi
-          else
-            echo "[+] Cloning ${KERNEL_SOURCE_URL} (default branch)..."
-            git clone --depth=1 --recursive "$KERNEL_SOURCE_URL" "$SRC_REPO"
-          fi
-
-          if [[ -n "$KERNEL_SUBDIR" ]]; then
-            RESOLVED_KERNEL_DIR="${SRC_REPO}/${KERNEL_SUBDIR}"
-          else
-            RESOLVED_KERNEL_DIR="$SRC_REPO"
-          fi
-
-          if [[ ! -d "$RESOLVED_KERNEL_DIR" ]]; then
-            echo "[ERROR] Kernel directory not found at ${RESOLVED_KERNEL_DIR}" >&2
-            exit 1
-          fi
-          echo "KERNEL_DIR=${RESOLVED_KERNEL_DIR}" >> "$GITHUB_ENV"
+        run: bash scripts/clone_custom_source.sh
 
       - name: Integrate root implementation and patches
         run: bash scripts/integrate_root_and_patches.sh
