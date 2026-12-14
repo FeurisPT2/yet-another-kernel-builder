@@ -6,6 +6,7 @@ ROOT_IMPL="${ROOT_IMPL:-sukisu-nova}"
 ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_KPM="${ENABLE_KPM:-true}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
+ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
 LTO_MODE="${LTO_MODE:-thin}"
@@ -85,6 +86,15 @@ if [[ "$ENABLE_BBG" == "true" ]]; then
     "$CFG_TOOL" --file "$DEFCONFIG" --set-str CONFIG_LSM "$NEW_LSM"
     echo "[+] Updated CONFIG_LSM=${NEW_LSM}"
   fi
+fi
+
+if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
+  if ! grep -q 'config NOMOUNT' "${KERNEL_DIR}/fs/Kconfig"; then
+    echo "[ERROR] CONFIG_NOMOUNT missing in fs/Kconfig; ensure NoMount-Suite patches were applied." >&2
+    exit 1
+  fi
+  "$CFG_TOOL" --file "$DEFCONFIG" --enable CONFIG_NOMOUNT
+  echo "[+] Enabled CONFIG_NOMOUNT=y"
 fi
 
 if [[ "$ENABLE_LZ4KD" == "true" ]]; then

@@ -88,6 +88,11 @@ on:
         required: false
         default: true
         type: boolean
+      enable_nomount:
+        description: "[custom] Integrate NoMount-Suite Prism engine (CONFIG_NOMOUNT=y) before SUSFS"
+        required: false
+        default: true
+        type: boolean
       enable_stealth_patches:
         description: "[custom] Apply WildKernels anti-detection patches (fake_config, adb/jdwp, unicode, 69_hide)"
         required: false
@@ -208,6 +213,7 @@ jobs:
                 echo "ENABLE_SUSFS=true"
                 echo "ENABLE_KPM=false"
                 echo "ENABLE_BBG=true"
+                echo "ENABLE_NOMOUNT=true"
                 echo "ENABLE_STEALTH_PATCHES=true"
                 echo "ENABLE_LZ4KD=false"
                 echo "ENABLE_BBR=true"
@@ -218,6 +224,7 @@ jobs:
                 echo "ENABLE_SUSFS=true"
                 echo "ENABLE_KPM=true"
                 echo "ENABLE_BBG=true"
+                echo "ENABLE_NOMOUNT=true"
                 echo "ENABLE_STEALTH_PATCHES=true"
                 echo "ENABLE_LZ4KD=true"
                 echo "ENABLE_BBR=true"
@@ -228,6 +235,7 @@ jobs:
                 echo "ENABLE_SUSFS=true"
                 echo "ENABLE_KPM=false"
                 echo "ENABLE_BBG=false"
+                echo "ENABLE_NOMOUNT=false"
                 echo "ENABLE_STEALTH_PATCHES=false"
                 echo "ENABLE_LZ4KD=false"
                 echo "ENABLE_BBR=false"
@@ -238,6 +246,7 @@ jobs:
                 echo "ENABLE_SUSFS=${{ inputs.enable_susfs }}"
                 echo "ENABLE_KPM=${{ inputs.enable_kpm }}"
                 echo "ENABLE_BBG=${{ inputs.enable_bbg }}"
+                echo "ENABLE_NOMOUNT=${{ inputs.enable_nomount }}"
                 echo "ENABLE_STEALTH_PATCHES=${{ inputs.enable_stealth_patches }}"
                 echo "ENABLE_LZ4KD=${{ inputs.enable_lz4kd }}"
                 echo "ENABLE_BBR=${{ inputs.enable_bbr }}"

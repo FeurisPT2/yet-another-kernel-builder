@@ -55,10 +55,12 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 
 | Preset | Thành phần bật mặc định | Mục đích |
 | :--- | :--- | :--- |
-| `stealth-max` *(mặc định)* | `SUSFS` + `Baseband-guard` + `WildKernels Stealth Patches` (`fake_config`, `hide_adb_jdwp_sockets`, `unicode_bypass_fix`, `gki_ptrace`, `69_hide_stuff`) + `BBR` + `ThinLTO` + Stealth Build Identity (`build-user@build-host`) | Tối đa khả năng qua mặt app ngân hàng VN / VNeID / Play Integrity và giữ tương thích cao nhất với `vendor_dlkm` của HyperOS (tắt LZ4KD). |
-| `full` | Bật tất cả (gồm cả `KPM` và `ZRAM/LZ4KD` nếu kernel hỗ trợ) | Dành cho máy muốn đủ tính năng KPM + nén RAM LZ4KD. |
+| `stealth-max` *(mặc định)* | `SUSFS` + `NoMount-Suite (CONFIG_NOMOUNT=y)` + `Baseband-guard` + `WildKernels Stealth Patches` (`fake_config`, `hide_adb_jdwp_sockets`, `unicode_bypass_fix`, `gki_ptrace`, `69_hide_stuff`) + `BBR` + `ThinLTO` + Stealth Build Identity (`build-user@build-host`) | Tối đa khả năng qua mặt app ngân hàng VN / VNeID / Play Integrity (không hiện mount module trong `/proc/mounts`) và giữ tương thích cao nhất với `vendor_dlkm` của HyperOS (tắt LZ4KD). |
+| `full` | Bật tất cả (gồm cả `NoMount-Suite`, `KPM` và `ZRAM/LZ4KD` nếu kernel hỗ trợ) | Dành cho máy muốn đủ tính năng KPM + nén RAM LZ4KD + NoMount. |
 | `minimal-root` | Chỉ `Root` + `SUSFS` + `ThinLTO` | Giảm tối đa patch ngoài khi thiết bị kén patch. |
 | `custom` | Tự chọn theo từng checkbox bên dưới | Tùy biến chi tiết. |
+
+> **Lưu ý khi dùng NoMount-Suite (`stealth-max` / `full` / `enable_nomount=true`)**: Sau khi flash kernel đã tích hợp sẵn `CONFIG_NOMOUNT=y`, hãy flash gói **`00_NoMount-Module.zip`** từ [NoMount-Suite Releases](https://github.com/Bouteillepleine/NoMount-Suite/releases/latest) (không dùng gói `01_NoMount-Module-LKM.zip` dành cho stock kernel). Chạy `nomount check` trong root shell để kiểm tra trạng thái.
 
 ---
 

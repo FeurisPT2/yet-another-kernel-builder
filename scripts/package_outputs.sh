@@ -11,6 +11,7 @@ FEATURE_PRESET="${FEATURE_PRESET:-stealth-max}"
 ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_KPM="${ENABLE_KPM:-false}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
+ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
 ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
@@ -50,6 +51,7 @@ if [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL"
 fi
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KP"
 [[ "$ENABLE_BBG" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-BBG"
+[[ "$ENABLE_NOMOUNT" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NM"
 [[ "$ENABLE_STEALTH_PATCHES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-STEALTH"
 [[ "$ENABLE_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
 
@@ -128,6 +130,7 @@ KERNEL_STR="GKI ${KERNEL_RELEASE} (${ROOT_IMPL}"
 [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]] && KERNEL_STR="${KERNEL_STR}+KPM"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+KP"
 [[ "$ENABLE_BBG" == "true" ]] && KERNEL_STR="${KERNEL_STR}+BBG"
+[[ "$ENABLE_NOMOUNT" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NM"
 KERNEL_STR="${KERNEL_STR})"
 
 if grep -q '^kernel\.string=' "${AK3_DIR}/anykernel.sh"; then
@@ -283,6 +286,7 @@ SUSFS_COMMIT="unknown"
 SUKISU_PATCH_COMMIT="unknown"
 WILD_PATCHES_COMMIT="unknown"
 BBG_COMMIT="unknown"
+NOMOUNT_COMMIT="unknown"
 if [[ -f "${WORKDIR}/versions.env" ]]; then
   # shellcheck disable=SC1090
   source "${WORKDIR}/versions.env"
@@ -313,6 +317,7 @@ ${STOCK_DETECT_LINE}
 - **SUSFS**: \`${ENABLE_SUSFS}\`
 - **KPM (patch_linux)**: \`${ENABLE_KPM}\`
 - **Baseband-guard**: \`${ENABLE_BBG}\`
+- **NoMount-Suite (CONFIG_NOMOUNT)**: \`${ENABLE_NOMOUNT}\`
 - **Stealth Patches (WildKernels)**: \`${ENABLE_STEALTH_PATCHES}\`
 - **ZRAM / LZ4KD**: \`${ENABLE_LZ4KD}\`
 - **TCP BBR**: \`${ENABLE_BBR}\`
@@ -325,6 +330,7 @@ ${STOCK_DETECT_LINE}
 - **SukiSU_patch**: \`${SUKISU_PATCH_COMMIT}\`
 - **WildKernels/kernel_patches**: \`${WILD_PATCHES_COMMIT}\`
 - **Baseband-guard**: \`${BBG_COMMIT}\`
+- **NoMount-Suite**: \`${NOMOUNT_COMMIT}\`
 
 ## Artifacts & SHA256 Checksums
 \`\`\`

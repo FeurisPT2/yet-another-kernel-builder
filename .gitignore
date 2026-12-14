@@ -7,8 +7,17 @@ KernelSU/
 susfs4ksu/
 SukiSU_patch/
 Baseband-guard/
+NoMount-Suite/
+Wild_patches/
+Wild_AnyKernel3/
 AnyKernel3/
 mkbootimg/
+pkg_stage/
+ak3_stage/
+patch-rejects/
+stock_unpacked/
+stock_kernel_raw
+boot_detect.env
 versions.env
 
 # Build artifacts & archives

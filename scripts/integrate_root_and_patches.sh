@@ -9,6 +9,7 @@ ROOT_BRANCH_OVERRIDE="${ROOT_BRANCH_OVERRIDE:-}"
 ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 SUSFS_COMMIT_OVERRIDE="${SUSFS_COMMIT_OVERRIDE:-}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
+ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
 ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 
@@ -361,7 +362,37 @@ cleanup_protected_exports() {
   fi
 }
 
+setup_nomount() {
+  if [[ "$ENABLE_NOMOUNT" != "true" ]]; then
+    echo "[+] Skipping NoMount-Suite integration"
+    echo "NOMOUNT_COMMIT=disabled" >> "$VERSIONS_FILE"
+    return 0
+  fi
+
+  rm -rf "${WORKDIR}/NoMount-Suite"
+  echo "[+] Cloning Bouteillepleine/NoMount-Suite..."
+  git clone --depth=1 https://github.com/Bouteillepleine/NoMount-Suite.git "${WORKDIR}/NoMount-Suite"
+
+  local nomount_commit
+  nomount_commit="$(git -C "${WORKDIR}/NoMount-Suite" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+  echo "NOMOUNT_COMMIT=${nomount_commit}" >> "$VERSIONS_FILE"
+
+  local nm_int_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_kernel_integration.patch"
+  local nm_fionread_patch="${WORKDIR}/NoMount-Suite/hookless/patches/nomount_fionread_do_vfs_ioctl.patch"
+
+  echo "[+] Applying NoMount kernel integration patch (--fuzz=0, before SUSFS)..."
+  (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward < "$nm_int_patch")
+
+  echo "[+] Applying NoMount FIONREAD/FIOQSIZE/locks/open_gate patch (--fuzz=0, before SUSFS)..."
+  (cd "$KERNEL_DIR" && patch -p1 --fuzz=0 --forward < "$nm_fionread_patch")
+
+  echo "[+] Copying NoMount Prism engine sources (nomount.c / nomount.h) to fs/..."
+  cp -f "${WORKDIR}/NoMount-Suite/hookless/src/nomount.c" "${KERNEL_DIR}/fs/nomount.c"
+  cp -f "${WORKDIR}/NoMount-Suite/hookless/src/nomount.h" "${KERNEL_DIR}/fs/nomount.h"
+}
+
 setup_root_impl
+setup_nomount
 setup_susfs
 setup_sukisu_patch_repo
 setup_stealth_patches
