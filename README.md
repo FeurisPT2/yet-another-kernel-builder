@@ -1,0 +1,94 @@
+# GKI Kernel Auto-Builder (Root + SUSFS + WildKernels Stealth)
+
+Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** theo kiến trúc **WildKernels (`Wild_Kernel_Builder` + `kernel_patches`)**, tối ưu cho thiết bị **Xiaomi / Redmi / POCO (HyperOS / MIUI / Custom ROM có `init_boot`)**, tích hợp đầy đủ các **Root Management** từ [awesome-android-root](https://github.com/awesome-android-root/awesome-android-root) cùng **SUSFS**, **Baseband-guard**, **Stealth Anti-Detection** và **AnyKernel3 / `boot.img`**.
+
+---
+
+## 1. Ma trận 7 dòng GKI hỗ trợ
+
+| `gki_version` | Nhánh AOSP mặc định | AOSP Clang | Nhánh `susfs4ksu` |
+| :--- | :--- | :--- | :--- |
+| `android12-5.10` | `android12-5.10-lts` | `clang-r416183b` | `gki-android12-5.10` |
+| `android13-5.10` | `android13-5.10-lts` | `clang-r416183b` | `gki-android13-5.10` |
+| `android13-5.15` | `android13-5.15-lts` | `clang-r450784e` | `gki-android13-5.15` |
+| `android14-5.15` | `android14-5.15-lts` | `clang-r450784e` | `gki-android14-5.15` |
+| `android14-6.1` *(mặc định)* | `android14-6.1-lts` | `clang-r487747c` | `gki-android14-6.1` |
+| `android15-6.6` | `android15-6.6-lts` | `clang-r510928` | `gki-android15-6.6` |
+| `android16-6.12` | `android16-6.12-lts` | `clang-r536225` | `gki-android16-6.12` |
+
+> Mẹo: Có thể điền `kernel_branch_override` (ví dụ `android14-6.1-2025-12`) để khóa đúng bản vá tháng khớp với KMI trên máy Xiaomi.
+
+---
+
+## 2. Danh sách 15 Root Management (`awesome-android-root` + `Wild_KSU`)
+
+### Nhóm KernelSU & Fork (biên dịch trực tiếp vào nhân)
+| Giá trị `root_impl` | Dự án | Nhánh mặc định | SUSFS tích hợp sẵn | Ghi chú |
+| :--- | :--- | :--- | :---: | :--- |
+| `sukisu-nova` *(mặc định)* | `SukiSU-Nova/SukiSU-Nova` | `builtin` | Có | Hỗ trợ KPM (`patch_linux`), SUSFS, NyaZygisk |
+| `kernelsu-next` | `pershoot/KernelSU-Next` / `KernelSU-Next` | `next-susfs` / `dev` | Có (`next-susfs`) | Nhánh `pershoot/next-susfs` khi bật SUSFS |
+| `bakasu` | `Baka-SU/BakaSU` | `main` | Có | Tiền thân là ReSukiSU |
+| `finasu` | `LyraVoid/FinaSU` | `master` | Có | Tích hợp FolkZygisk, Folk-Mount |
+| `kazesu` | `KazeSU/KazeSU` | `main` | Vá tự động | Dòng SukiSU, hỗ trợ KPM (`patch_linux`) |
+| `kowsu` | `KOWX712/KernelSU` | `master` | Vá tự động | Giao diện Manager tùy biến, đa ngôn ngữ |
+| `rksu` | `rksuorg/KernelSU` | `susfs-rksu-master` / `main` | Có (`susfs-rksu-master`) | Hỗ trợ Magic Mount & manual hooks |
+| `xeckernel` | `byBOOK10086/XECKernelPro` | `fresh-main` | Có | Hỗ trợ LKM/per-app profiles/SUSFS |
+| `yukisu` | `Rouyashiki/YukiSU` | `main` | Vá tự động | Nhánh từ SukiSU-Ultra, manager C++ |
+| `sakisu` | `XingChenRS/SakiSU` | `main` | Có | Fork hỗ trợ thêm tinh chỉnh vivo/iQOO & GKI |
+| `wild-ksu` | `WildKernels/Wild_KSU` | `dev` | Vá tự động | Fork KernelSU của WildKernels |
+| `kernelsu` | `tiann/KernelSU` | `main` | Vá tự động | KernelSU gốc |
+| `mksu` | `5ec1cff/KernelSU` | `main` | Vá tự động | Nhánh nghiên cứu Magic Mount |
+
+### Nhóm KernelPatch (Binary Image Patching)
+| Giá trị `root_impl` | Dự án áp dụng | Cơ chế hoạt động |
+| :--- | :--- | :--- |
+| `apatch-kernelpatch` | **APatch**, **Aster**, **FolkPatch** | Dùng `bmax121/KernelPatch` (`kptools-linux` + `kpimg-android`) vá trực tiếp vào `Image` khi đóng gói. **Bắt buộc** nhập `kpatch_superkey` (được mask khỏi log CI). |
+
+### Nhóm GKI sạch (không nhúng root kernel)
+| Giá trị `root_impl` | Dự án áp dụng | Ghi chú |
+| :--- | :--- | :--- |
+| `none` | **Magisk** (trên `init_boot`) hoặc GKI thuần | Vẫn có thể hưởng Baseband-guard, Stealth patches, BBR, ThinLTO; sau đó patch `init_boot.img` bằng Magisk Manager trên máy. |
+
+---
+
+## 3. Feature Preset & Lớp Stealth (Ngân hàng VN, VNeID, Play Integrity)
+
+| Preset | Thành phần bật mặc định | Mục đích |
+| :--- | :--- | :--- |
+| `stealth-max` *(mặc định)* | `SUSFS` + `Baseband-guard` + `WildKernels Stealth Patches` (`fake_config`, `hide_adb_jdwp_sockets`, `unicode_bypass_fix`, `gki_ptrace`, `69_hide_stuff`) + `BBR` + `ThinLTO` + Stealth Build Identity (`build-user@build-host`) | Tối đa khả năng qua mặt app ngân hàng VN / VNeID / Play Integrity và giữ tương thích cao nhất với `vendor_dlkm` của HyperOS (tắt LZ4KD). |
+| `full` | Bật tất cả (gồm cả `KPM` và `ZRAM/LZ4KD` nếu kernel hỗ trợ) | Dành cho máy muốn đủ tính năng KPM + nén RAM LZ4KD. |
+| `minimal-root` | Chỉ `Root` + `SUSFS` + `ThinLTO` | Giảm tối đa patch ngoài khi thiết bị kén patch. |
+| `custom` | Tự chọn theo từng checkbox bên dưới | Tùy biến chi tiết. |
+
+---
+
+## 4. Tra cứu `uname -r` & Flash trên Xiaomi (`init_boot`)
+
+1. Kiểm tra phiên bản kernel hiện tại của máy Xiaomi qua ADB hoặc *Cài đặt → Giới thiệu điện thoại → Phiên bản Kernel*:
+   ```bash
+   adb shell uname -r
+   ```
+   - Ví dụ `6.1.75-android14-11-...` → chọn `gki_version = android14-6.1` (hoặc đặt `kernel_branch_override = android14-6.1-2024-04` nếu muốn khớp đúng sublevel `.75`).
+   - Ví dụ `6.6.30-android15-8-...` → chọn `gki_version = android15-6.6`.
+   - Ví dụ `5.15.148-android13-8-...` → chọn `gki_version = android13-5.15`.
+2. **Cách flash an toàn trên máy có `init_boot`**:
+   - **Ưu tiên 1 (`*-AnyKernel3.zip`)**: Dùng `WildKernels/AnyKernel3` (`gki-2.0`), flash qua TWRP/OrangeFox hoặc app Kernel Manager — tự giữ nguyên header/cấu trúc `boot` gốc của Xiaomi.
+   - **Ưu tiên 2 (`*-stock-repacked-boot.img`)**: Dán link tải trực tiếp `boot.img` gốc của máy vào `stock_boot_url`; workflow tự giải nén và đóng gói lại bằng Python chuẩn AOSP (`unpack_bootimg.py` + `mkbootimg.py`), giữ nguyên hoàn toàn ramdisk/header/nén gốc rồi flash bằng `fastboot flash boot <file>.img`.
+   - **Lưu ý**: Kernel GKI nằm ở phân vùng **`boot`** (`boot_a`/`boot_b`), **không** flash `boot.img` đè lên phân vùng `init_boot`! Luôn giữ sẵn `boot.img` gốc của ROM để cứu máy qua `fastboot flash boot stock_boot.img` nếu cần.
+
+---
+
+## 5. Đẩy lên GitHub & Chạy Workflow
+
+```bash
+git init
+git add .
+git commit -m "feat: add GKI kernel builder workflow with WildKernels stealth & root options"
+git branch -M main
+git remote add origin https://github.com/<username>/<repo>.git
+git push -u origin main
+```
+
+Sau khi push, vào tab **Actions → Build GKI Kernel (Root + SUSFS + Stealth) → Run workflow**, chọn cấu hình phù hợp và tải kết quả ở **Artifacts** hoặc **Releases**.
+
+> **Ghi chú Antigravity Skills**: `find-skills` và bộ `ponytail` được cài trong `.agents/skills/`; plugin **Superpowers** cài từ Antigravity Marketplace.

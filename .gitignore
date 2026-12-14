@@ -1,0 +1,26 @@
+# Build & kernel workspace directories
+common/
+out/
+out_dist/
+toolchains/
+KernelSU/
+susfs4ksu/
+SukiSU_patch/
+Baseband-guard/
+AnyKernel3/
+mkbootimg/
+versions.env
+
+# Build artifacts & archives
+*.img
+*.zip
+*.tar.gz
+*.tar.xz
+*.log
+oImage
+Image
+Image.gz
+Image.lz4
+patch_linux
+magiskboot
+Magisk.apk

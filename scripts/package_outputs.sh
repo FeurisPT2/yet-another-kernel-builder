@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WORKDIR="${WORKDIR:-$PWD}"
+KERNEL_DIR="${KERNEL_DIR:-$WORKDIR/common}"
+OUT_DIR="${OUT_DIR:-$WORKDIR/out}"
+DIST_DIR="${DIST_DIR:-$WORKDIR/out_dist}"
+GKI_VERSION="${GKI_VERSION:?GKI_VERSION is required}"
+ROOT_IMPL="${ROOT_IMPL:-sukisu-nova}"
+FEATURE_PRESET="${FEATURE_PRESET:-stealth-max}"
+ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
+ENABLE_KPM="${ENABLE_KPM:-false}"
+ENABLE_BBG="${ENABLE_BBG:-true}"
+ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
+ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
+ENABLE_BBR="${ENABLE_BBR:-true}"
+LTO_MODE="${LTO_MODE:-thin}"
+KPATCH_SUPERKEY="${KPATCH_SUPERKEY:-}"
+STOCK_BOOT_URL="${STOCK_BOOT_URL:-}"
+CUSTOM_KPM_URLS="${CUSTOM_KPM_URLS:-}"
+
+IMAGE_SRC="${OUT_DIR}/arch/arm64/boot/Image"
+if [[ ! -s "$IMAGE_SRC" ]]; then
+  echo "[ERROR] Compiled kernel Image not found at ${IMAGE_SRC}" >&2
+  exit 1
+fi
+
+rm -rf "$DIST_DIR"
+mkdir -p "$DIST_DIR"
+
+PKG_DIR="${WORKDIR}/pkg_stage"
+rm -rf "$PKG_DIR"
+mkdir -p "$PKG_DIR"
+cp -f "$IMAGE_SRC" "${PKG_DIR}/Image"
+
+KERNEL_RELEASE=""
+if [[ -f "${OUT_DIR}/include/config/kernel.release" ]]; then
+  KERNEL_RELEASE="$(tr -d '[:space:]' < "${OUT_DIR}/include/config/kernel.release")"
+else
+  KERNEL_RELEASE="$GKI_VERSION"
+fi
+
+# Build artifact filename prefix
+ARTIFACT_PREFIX="GKI-${GKI_VERSION}-${KERNEL_RELEASE}-${ROOT_IMPL}"
+if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
+  ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-SUSFS"
+fi
+if [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]]; then
+  ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KPM"
+fi
+[[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KP"
+[[ "$ENABLE_BBG" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-BBG"
+[[ "$ENABLE_STEALTH_PATCHES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-STEALTH"
+[[ "$ENABLE_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
+
+# 1. Binary kernel image patching (KPM for SukiSU/KazeSU OR KernelPatch for APatch/Aster/FolkPatch)
+if [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
+  if [[ -z "$KPATCH_SUPERKEY" ]]; then
+    echo "[ERROR] KPATCH_SUPERKEY is required when ROOT_IMPL=apatch-kernelpatch" >&2
+    exit 1
+  fi
+  echo "[+] Patching Image with bmax121/KernelPatch (APatch / Aster / FolkPatch)..."
+  curl -fL --retry 3 --retry-delay 3 \
+    "https://github.com/bmax121/KernelPatch/releases/latest/download/kptools-linux" \
+    -o "${PKG_DIR}/kptools-linux"
+  curl -fL --retry 3 --retry-delay 3 \
+    "https://github.com/bmax121/KernelPatch/releases/latest/download/kpimg-android" \
+    -o "${PKG_DIR}/kpimg-android"
+  chmod +x "${PKG_DIR}/kptools-linux"
+  (
+    cd "$PKG_DIR"
+    ./kptools-linux -p -i Image -k kpimg-android -s "$KPATCH_SUPERKEY" -o oImage
+  )
+  if [[ ! -s "${PKG_DIR}/oImage" ]]; then
+    echo "[ERROR] kptools-linux did not produce oImage" >&2
+    exit 1
+  fi
+  mv -f "${PKG_DIR}/oImage" "${PKG_DIR}/Image"
+  echo "[+] KernelPatch applied successfully."
+elif [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]]; then
+  echo "[+] Patching Image with SukiSU patch_linux (KPM)..."
+  PATCH_LINUX_BIN="${PKG_DIR}/patch_linux"
+  if ! curl -fL --retry 3 --retry-delay 3 \
+    "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/latest/download/patch_linux" \
+    -o "$PATCH_LINUX_BIN"; then
+    echo "[WARN] Failed to download latest patch_linux release; falling back to SukiSU_patch/kpm/patch_linux"
+    cp -f "${WORKDIR}/SukiSU_patch/kpm/patch_linux" "$PATCH_LINUX_BIN"
+  fi
+  chmod +x "$PATCH_LINUX_BIN"
+  (
+    cd "$PKG_DIR"
+    ./patch_linux
+  )
+  if [[ ! -s "${PKG_DIR}/oImage" ]]; then
+    echo "[ERROR] patch_linux did not produce oImage" >&2
+    exit 1
+  fi
+  mv -f "${PKG_DIR}/oImage" "${PKG_DIR}/Image"
+  echo "[+] KPM patch applied successfully."
+fi
+
+# 2. Compressed kernel images
+echo "[+] Generating Image.gz and Image.lz4..."
+(
+  cd "$PKG_DIR"
+  gzip -9 -k -f Image
+  lz4 -l -12 --favor-decSpeed -f Image Image.lz4
+)
+
+# 3. AnyKernel3 zip (prefer WildKernels/AnyKernel3 branch gki-2.0)
+echo "[+] Packaging AnyKernel3 zip..."
+AK3_CACHE="${WORKDIR}/Wild_AnyKernel3"
+rm -rf "$AK3_CACHE"
+if ! git clone --depth=1 -b gki-2.0 https://github.com/WildKernels/AnyKernel3.git "$AK3_CACHE"; then
+  echo "[WARN] Failed to clone WildKernels/AnyKernel3 (gki-2.0); falling back to SukiSU_patch/AnyKernel3"
+  if [[ ! -d "${WORKDIR}/SukiSU_patch/AnyKernel3" ]]; then
+    git clone --depth=1 https://github.com/SukiSU-Ultra/SukiSU_patch.git "${WORKDIR}/SukiSU_patch"
+  fi
+  cp -r "${WORKDIR}/SukiSU_patch/AnyKernel3" "$AK3_CACHE"
+fi
+
+AK3_DIR="${PKG_DIR}/AnyKernel3"
+cp -r "$AK3_CACHE" "$AK3_DIR"
+rm -rf "${AK3_DIR}/.git"
+
+KERNEL_STR="GKI ${KERNEL_RELEASE} (${ROOT_IMPL}"
+[[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+SUSFS"
+[[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]] && KERNEL_STR="${KERNEL_STR}+KPM"
+[[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+KP"
+[[ "$ENABLE_BBG" == "true" ]] && KERNEL_STR="${KERNEL_STR}+BBG"
+KERNEL_STR="${KERNEL_STR})"
+
+if grep -q '^kernel\.string=' "${AK3_DIR}/anykernel.sh"; then
+  sed -i "s|^kernel\.string=.*|kernel.string=${KERNEL_STR}|" "${AK3_DIR}/anykernel.sh"
+fi
+cp -f "${PKG_DIR}/Image" "${AK3_DIR}/Image"
+(
+  cd "$AK3_DIR"
+  zip -r9 "${DIST_DIR}/${ARTIFACT_PREFIX}-AnyKernel3.zip" . -x '*.git*' 'README.md' '*placeholder'
+)
+
+# 4. GKI boot.img (header v4)
+echo "[+] Generating GKI v4 boot images..."
+MKBOOTIMG_DIR="${WORKDIR}/mkbootimg"
+if [[ ! -d "$MKBOOTIMG_DIR" ]]; then
+  git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$MKBOOTIMG_DIR"
+fi
+
+case "$GKI_VERSION" in
+  android12-*) OS_VERSION="12.0.0" ;;
+  android13-*) OS_VERSION="13.0.0" ;;
+  android14-*) OS_VERSION="14.0.0" ;;
+  android15-*) OS_VERSION="15.0.0" ;;
+  android16-*) OS_VERSION="16.0.0" ;;
+  *)           OS_VERSION="14.0.0" ;;
+esac
+OS_PATCH_LEVEL="$(date -u +%Y-%m)"
+
+python3 "${MKBOOTIMG_DIR}/mkbootimg.py" \
+  --header_version 4 \
+  --kernel "${PKG_DIR}/Image" \
+  --os_version "$OS_VERSION" \
+  --os_patch_level "$OS_PATCH_LEVEL" \
+  -o "${DIST_DIR}/${ARTIFACT_PREFIX}-boot.img"
+
+python3 "${MKBOOTIMG_DIR}/mkbootimg.py" \
+  --header_version 4 \
+  --kernel "${PKG_DIR}/Image.lz4" \
+  --os_version "$OS_VERSION" \
+  --os_patch_level "$OS_PATCH_LEVEL" \
+  -o "${DIST_DIR}/${ARTIFACT_PREFIX}-boot-lz4.img"
+
+python3 "${MKBOOTIMG_DIR}/mkbootimg.py" \
+  --header_version 4 \
+  --kernel "${PKG_DIR}/Image.gz" \
+  --os_version "$OS_VERSION" \
+  --os_patch_level "$OS_PATCH_LEVEL" \
+  -o "${DIST_DIR}/${ARTIFACT_PREFIX}-boot-gz.img"
+
+# 5. Pure-Python AOSP Stock boot.img repack
+if [[ -n "$STOCK_BOOT_URL" ]]; then
+  echo "[+] Repacking stock boot.img from STOCK_BOOT_URL using AOSP unpack_bootimg/mkbootimg..."
+  REPACK_DIR="${PKG_DIR}/repack"
+  UNPACK_DIR="${REPACK_DIR}/unpacked"
+  mkdir -p "$REPACK_DIR" "$UNPACK_DIR"
+  if curl -fL --retry 3 --retry-delay 3 "$STOCK_BOOT_URL" -o "${REPACK_DIR}/stock_boot.img"; then
+    python3 - "$MKBOOTIMG_DIR" "${REPACK_DIR}/stock_boot.img" "$UNPACK_DIR" "$PKG_DIR" "${DIST_DIR}/${ARTIFACT_PREFIX}-stock-repacked-boot.img" <<'PYEOF'
+import os
+import shutil
+import subprocess
+import sys
+
+mkbootimg_dir, stock_img, unpack_dir, pkg_dir, out_img = sys.argv[1:6]
+unpack_py = os.path.join(mkbootimg_dir, "unpack_bootimg.py")
+mkbootimg_py = os.path.join(mkbootimg_dir, "mkbootimg.py")
+
+res = subprocess.run(
+    [sys.executable, unpack_py, "--boot_img", stock_img, "--out", unpack_dir, "--format=mkbootimg", "-0"],
+    check=True,
+    stdout=subprocess.PIPE,
+)
+raw_args = [a for a in res.stdout.decode("utf-8").split("\0") if a != ""]
+
+stock_kernel = os.path.join(unpack_dir, "kernel")
+if not os.path.exists(stock_kernel):
+    raise RuntimeError(f"Unpacked kernel not found at {stock_kernel}")
+
+with open(stock_kernel, "rb") as f:
+    magic = f.read(4)
+
+if magic.startswith(b"\x1f\x8b"):
+    replacement = os.path.join(pkg_dir, "Image.gz")
+    print("[+] Detected gzip-compressed stock kernel -> replacing with Image.gz")
+elif magic == b"\x02\x21\x4c\x18":
+    replacement = os.path.join(pkg_dir, "Image.lz4")
+    print("[+] Detected lz4-legacy stock kernel -> replacing with Image.lz4")
+else:
+    replacement = os.path.join(pkg_dir, "Image")
+    print("[+] Detected raw/uncompressed stock kernel -> replacing with Image")
+
+shutil.copyfile(replacement, stock_kernel)
+
+filtered_args = []
+skip_next = False
+for arg in raw_args:
+    if skip_next:
+        skip_next = False
+        continue
+    if arg in ("-o", "--output"):
+        skip_next = True
+        continue
+    filtered_args.append(arg)
+
+cmd = [sys.executable, mkbootimg_py, *filtered_args, "--output", out_img]
+subprocess.run(cmd, check=True)
+print(f"[+] Repacked stock boot.img -> {out_img}")
+PYEOF
+  else
+    echo "[WARN] Failed to download STOCK_BOOT_URL (${STOCK_BOOT_URL}); skipping stock boot repack."
+  fi
+fi
+
+# 6. Optional custom .kpm modules
+if [[ -n "$CUSTOM_KPM_URLS" ]]; then
+  echo "[+] Downloading custom KPM modules..."
+  KPM_DIR="${DIST_DIR}/kpm"
+  mkdir -p "$KPM_DIR"
+  for raw_url in ${CUSTOM_KPM_URLS//,/ }; do
+    url="$(echo "$raw_url" | xargs)"
+    [[ -z "$url" ]] && continue
+    fname="$(basename "${url%%\?*}")"
+    [[ "$fname" != *.kpm ]] && fname="${fname}.kpm"
+    echo "[+] Fetching KPM module: ${url} -> ${fname}"
+    curl -fL --retry 3 --retry-delay 3 "$url" -o "${KPM_DIR}/${fname}"
+    cp -f "${KPM_DIR}/${fname}" "${DIST_DIR}/${fname}"
+  done
+fi
+
+# 7. Copy raw Image & config
+cp -f "${PKG_DIR}/Image" "${DIST_DIR}/${ARTIFACT_PREFIX}-Image"
+cp -f "${OUT_DIR}/.config" "${DIST_DIR}/${ARTIFACT_PREFIX}.config"
+
+# 8. Generate SHA256SUMS.txt & BUILD_INFO.md
+(
+  cd "$DIST_DIR"
+  find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+)
+
+KERNEL_COMMIT="unknown"
+ROOT_REPO="unknown"
+ROOT_BRANCH="unknown"
+ROOT_COMMIT="unknown"
+NATIVE_SUSFS="unknown"
+SUSFS_COMMIT="unknown"
+SUKISU_PATCH_COMMIT="unknown"
+WILD_PATCHES_COMMIT="unknown"
+BBG_COMMIT="unknown"
+if [[ -f "${WORKDIR}/versions.env" ]]; then
+  # shellcheck disable=SC1090
+  source "${WORKDIR}/versions.env"
+fi
+
+cat > "${DIST_DIR}/BUILD_INFO.md" <<EOF
+# GKI Kernel Build Report
+
+- **GKI Version**: \`${GKI_VERSION}\`
+- **Kernel Release**: \`${KERNEL_RELEASE}\`
+- **Feature Preset**: \`${FEATURE_PRESET}\`
+- **Root Implementation**: \`${ROOT_IMPL}\` (\`${ROOT_REPO}\` @ \`${ROOT_BRANCH}\`)
+- **Native SUSFS in Root**: \`${NATIVE_SUSFS}\`
+- **SUSFS**: \`${ENABLE_SUSFS}\`
+- **KPM (patch_linux)**: \`${ENABLE_KPM}\`
+- **Baseband-guard**: \`${ENABLE_BBG}\`
+- **Stealth Patches (WildKernels)**: \`${ENABLE_STEALTH_PATCHES}\`
+- **ZRAM / LZ4KD**: \`${ENABLE_LZ4KD}\`
+- **TCP BBR**: \`${ENABLE_BBR}\`
+- **LTO Mode**: \`${LTO_MODE}\`
+
+## Upstream Commits
+- **Kernel Source**: \`${KERNEL_COMMIT}\`
+- **Root Repo**: \`${ROOT_COMMIT}\`
+- **SUSFS4KSU**: \`${SUSFS_COMMIT}\`
+- **SukiSU_patch**: \`${SUKISU_PATCH_COMMIT}\`
+- **WildKernels/kernel_patches**: \`${WILD_PATCHES_COMMIT}\`
+- **Baseband-guard**: \`${BBG_COMMIT}\`
+
+## Artifacts & SHA256 Checksums
+\`\`\`
+$(cat "${DIST_DIR}/SHA256SUMS.txt")
+\`\`\`
+EOF
+
+echo "[+] Packaging complete. Output files in ${DIST_DIR}:"
+ls -lh "$DIST_DIR"
