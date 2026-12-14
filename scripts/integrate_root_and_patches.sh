@@ -468,8 +468,12 @@ setup_ntsync() {
   local ntsync_bak=""
   if [[ "$GKI_VERSION" == "android16-6.12" ]]; then
     ntsync_bak="$(mktemp -d)"
-    [[ -f "${KERNEL_DIR}/include/uapi/linux/ntsync.h" ]] && cp -a "${KERNEL_DIR}/include/uapi/linux/ntsync.h" "${ntsync_bak}/ntsync.h"
-    [[ -f "${KERNEL_DIR}/drivers/misc/ntsync.c" ]] && cp -a "${KERNEL_DIR}/drivers/misc/ntsync.c" "${ntsync_bak}/ntsync.c"
+    if [[ -f "${KERNEL_DIR}/include/uapi/linux/ntsync.h" ]]; then
+      cp -a "${KERNEL_DIR}/include/uapi/linux/ntsync.h" "${ntsync_bak}/ntsync.h"
+    fi
+    if [[ -f "${KERNEL_DIR}/drivers/misc/ntsync.c" ]]; then
+      cp -a "${KERNEL_DIR}/drivers/misc/ntsync.c" "${ntsync_bak}/ntsync.c"
+    fi
     echo "[+] Temporarily removing pre-existing ntsync files for android16-6.12..."
     rm -f "${KERNEL_DIR}/include/uapi/linux/ntsync.h" "${KERNEL_DIR}/drivers/misc/ntsync.c"
   fi
@@ -487,7 +491,9 @@ setup_ntsync() {
       ;;
     *)
       echo "[WARN] Unsupported GKI_VERSION for NTSync: ${GKI_VERSION}; skipping."
-      [[ -n "$ntsync_bak" ]] && rm -rf "$ntsync_bak"
+      if [[ -n "$ntsync_bak" ]]; then
+        rm -rf "$ntsync_bak"
+      fi
       return 0
       ;;
   esac
@@ -496,11 +502,18 @@ setup_ntsync() {
   if ! _apply_patch_checked "ntsync base" "${WORKDIR}/Wild_patches/common/ntsync/ntsync_base.patch"; then
     if [[ -n "$ntsync_bak" ]]; then
       echo "[WARN] Restoring original 6.12 ntsync files after ntsync base failure..."
-      [[ -f "${ntsync_bak}/ntsync.h" ]] && cp -a "${ntsync_bak}/ntsync.h" "${KERNEL_DIR}/include/uapi/linux/ntsync.h"
-      [[ -f "${ntsync_bak}/ntsync.c" ]] && cp -a "${ntsync_bak}/ntsync.c" "${KERNEL_DIR}/drivers/misc/ntsync.c"
+      if [[ -f "${ntsync_bak}/ntsync.h" ]]; then
+        cp -a "${ntsync_bak}/ntsync.h" "${KERNEL_DIR}/include/uapi/linux/ntsync.h"
+      fi
+      if [[ -f "${ntsync_bak}/ntsync.c" ]]; then
+        cp -a "${ntsync_bak}/ntsync.c" "${KERNEL_DIR}/drivers/misc/ntsync.c"
+      fi
     fi
   fi
-  [[ -n "$ntsync_bak" ]] && rm -rf "$ntsync_bak"
+  if [[ -n "$ntsync_bak" ]]; then
+    rm -rf "$ntsync_bak"
+  fi
+  return 0
 }
 
 setup_droidspaces() {
