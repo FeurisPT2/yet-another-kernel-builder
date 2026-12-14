@@ -296,6 +296,135 @@ if [[ -n "$CUSTOM_KPM_URLS" ]]; then
   done
 fi
 
+# 6b. Optional companion packages (NoMount-Suite built-in module + Root Manager APK)
+NOMOUNT_MODULE_ASSET="disabled"
+ROOT_MANAGER_ASSET="disabled"
+
+fetch_github_release_asset() {
+  local repo="$1"
+  local mode="$2"
+  local out_dir="$3"
+  local meta
+  meta="$(REPO="$repo" MODE="$mode" python3 - <<'PY'
+import json, os, sys, urllib.request
+
+repo = os.environ["REPO"]
+mode = os.environ["MODE"]
+url = f"https://api.github.com/repos/{repo}/releases?per_page=10"
+headers = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "yet-another-kernel-builder",
+}
+token = os.environ.get("GITHUB_TOKEN", "").strip()
+if token:
+    headers["Authorization"] = f"Bearer {token}"
+
+req = urllib.request.Request(url, headers=headers)
+with urllib.request.urlopen(req, timeout=20) as resp:
+    releases = json.loads(resp.read().decode("utf-8"))
+
+candidates = sorted(
+    (r for r in releases if not r.get("draft")),
+    key=lambda r: bool(r.get("prerelease")),
+)
+
+def score_apk(name: str) -> int:
+    low = name.lower()
+    if any(arch in low for arch in ("armeabi-v7a", "x86_64", "x86", "riscv64")):
+        return -100
+    score = 0
+    if "arm64-v8a" in low:
+        score += 30
+    elif "universal" in low:
+        score += 20
+    else:
+        score += 10
+    if "release" in low:
+        score += 10
+    if "debug" in low:
+        score -= 50
+    if "spoofed" in low:
+        score -= 10
+    return score
+
+chosen = None
+chosen_tag = None
+for rel in candidates:
+    assets = rel.get("assets") or []
+    if mode == "nomount":
+        exact = [a for a in assets if a["name"].startswith("00_NoMount-Module") and a["name"].endswith(".zip")]
+        if not exact:
+            exact = [
+                a for a in assets
+                if a["name"].lower().endswith(".zip")
+                and "nomount" in a["name"].lower()
+                and "module" in a["name"].lower()
+                and "lkm" not in a["name"].lower()
+            ]
+        if exact:
+            chosen = exact[0]
+            chosen_tag = rel.get("tag_name", "unknown")
+            break
+    elif mode == "manager_apk":
+        apks = [a for a in assets if a["name"].lower().endswith(".apk")]
+        if apks:
+            chosen = max(apks, key=lambda a: (score_apk(a["name"]), a["name"]))
+            chosen_tag = rel.get("tag_name", "unknown")
+            break
+
+if not chosen:
+    sys.exit(1)
+
+print(f"{chosen['name']}\t{chosen['browser_download_url']}\t{chosen_tag}")
+PY
+)" || return 1
+
+  local asset_name download_url asset_tag
+  IFS=$'\t' read -r asset_name download_url asset_tag <<< "$meta"
+  [[ -n "$asset_name" && -n "$download_url" ]] || return 1
+  echo "[+] Downloading ${asset_name} (${repo} @ ${asset_tag})..." >&2
+  curl -fL --retry 3 --retry-delay 3 "$download_url" -o "${out_dir}/${asset_name}" >&2 || return 1
+  [[ -s "${out_dir}/${asset_name}" ]] || return 1
+  printf '%s (%s @ %s)\n' "$asset_name" "$repo" "$asset_tag"
+}
+
+if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
+  if nomount_info="$(fetch_github_release_asset "Bouteillepleine/NoMount-Suite" "nomount" "$DIST_DIR")"; then
+    NOMOUNT_MODULE_ASSET="$nomount_info"
+  else
+    echo "[WARN] Could not fetch NoMount-Suite module ZIP from upstream releases; continuing."
+    NOMOUNT_MODULE_ASSET="unavailable (fetch skipped)"
+  fi
+fi
+
+if [[ "$ROOT_IMPL" != "none" ]]; then
+  MANAGER_REPO=""
+  case "$ROOT_IMPL" in
+    sukisu-nova) MANAGER_REPO="SukiSU-Nova/SukiSU-Nova" ;;
+    kernelsu-next) MANAGER_REPO="KernelSU-Next/KernelSU-Next" ;;
+    bakasu) MANAGER_REPO="Baka-SU/BakaSU" ;;
+    finasu) MANAGER_REPO="LyraVoid/FinaSU" ;;
+    kazesu) MANAGER_REPO="KazeSU/KazeSU" ;;
+    kowsu) MANAGER_REPO="KOWX712/KernelSU" ;;
+    rksu) MANAGER_REPO="rksuorg/KernelSU" ;;
+    xeckernel) MANAGER_REPO="byBOOK10086/XECKernelPro" ;;
+    yukisu) MANAGER_REPO="Rouyashiki/YukiSU" ;;
+    sakisu) MANAGER_REPO="XingChenRS/SakiSU" ;;
+    wild-ksu) MANAGER_REPO="WildKernels/Wild_KSU" ;;
+    kernelsu) MANAGER_REPO="tiann/KernelSU" ;;
+    mksu) MANAGER_REPO="5ec1cff/KernelSU" ;;
+    apatch-kernelpatch) MANAGER_REPO="bmax121/APatch" ;;
+  esac
+  if [[ -n "$MANAGER_REPO" ]]; then
+    if manager_info="$(fetch_github_release_asset "$MANAGER_REPO" "manager_apk" "$DIST_DIR")"; then
+      ROOT_MANAGER_ASSET="$manager_info"
+    else
+      echo "[WARN] Could not fetch Root Manager APK from ${MANAGER_REPO}; continuing."
+      ROOT_MANAGER_ASSET="unavailable (${MANAGER_REPO})"
+    fi
+  fi
+fi
+
 # 7. Copy raw Image & config
 cp -f "${PKG_DIR}/${IMAGE_BASENAME}" "${DIST_DIR}/${ARTIFACT_PREFIX}-${IMAGE_BASENAME}"
 cp -f "${OUT_DIR}/.config" "${DIST_DIR}/${ARTIFACT_PREFIX}.config"
@@ -369,6 +498,10 @@ ${STOCK_DETECT_LINE}
 - **Baseband-guard**: \`${BBG_COMMIT}\`
 - **NoMount-Suite**: \`${NOMOUNT_COMMIT}\`
 - **DroidSpaces-OSS**: \`${DROIDSPACES_COMMIT}\`
+
+## Companion Packages
+- **NoMount-Suite Module**: \`${NOMOUNT_MODULE_ASSET}\`
+- **Root Manager APK**: \`${ROOT_MANAGER_ASSET}\`
 
 ## Artifacts & SHA256 Checksums
 \`\`\`

@@ -366,6 +366,8 @@ jobs:
           ccache --show-stats
 
       - name: Package kernel outputs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/package_outputs.sh
 
       - name: Publish build summary
@@ -390,6 +392,7 @@ jobs:
           body_path: out_dist/BUILD_INFO.md
           files: |
             out_dist/*.zip
+            out_dist/*.apk
             out_dist/*.img
             out_dist/*.kpm
             out_dist/*.config
