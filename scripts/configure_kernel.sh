@@ -211,7 +211,29 @@ case "$LTO_MODE" in
     ;;
 esac
 
-if [[ -n "$KERNEL_SUFFIX" ]]; then
+if [[ -f "${KERNEL_DIR}/build.config.common" ]]; then
+  KMI_GEN="$(grep -E '^KMI_GENERATION=' "${KERNEL_DIR}/build.config.common" | head -n1 | cut -d= -f2 | tr -d '[:space:]"' || true)"
+  AOSP_BRANCH="$(grep -E '^BRANCH=' "${KERNEL_DIR}/build.config.common" | head -n1 | cut -d= -f2 | tr -d '[:space:]"' || true)"
+  if [[ -n "$KMI_GEN" && -n "$AOSP_BRANCH" ]]; then
+    ANDROID_GEN="${AOSP_BRANCH%%-*}"
+    SHORT_SHA="$(git -C "$KERNEL_DIR" rev-parse --short=12 HEAD 2>/dev/null || echo '000000000000')"
+    KMI_LOCALVER="-${ANDROID_GEN}-${KMI_GEN}-g${SHORT_SHA}"
+    case "$AOSP_BRANCH" in
+      *-6.6|*-6.12|*-6.18) KMI_LOCALVER="${KMI_LOCALVER}-4k" ;;
+    esac
+    "$CFG_TOOL" --file "$DEFCONFIG" \
+      --set-str CONFIG_LOCALVERSION "${KMI_LOCALVER}${KERNEL_SUFFIX}" \
+      --disable CONFIG_LOCALVERSION_AUTO
+    echo "[+] Preserving GKI KMI localversion: ${KMI_LOCALVER}${KERNEL_SUFFIX}"
+  elif [[ -n "$KERNEL_SUFFIX" ]]; then
+    "$CFG_TOOL" --file "$DEFCONFIG" \
+      --set-str CONFIG_LOCALVERSION "$KERNEL_SUFFIX" \
+      --disable CONFIG_LOCALVERSION_AUTO
+  else
+    "$CFG_TOOL" --file "$DEFCONFIG" \
+      --disable CONFIG_LOCALVERSION_AUTO
+  fi
+elif [[ -n "$KERNEL_SUFFIX" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --set-str CONFIG_LOCALVERSION "$KERNEL_SUFFIX" \
     --disable CONFIG_LOCALVERSION_AUTO

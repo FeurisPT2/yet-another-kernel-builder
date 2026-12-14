@@ -213,10 +213,9 @@ jobs:
       - name: Free disk space and setup 6 GB swap
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
-          sudo fallocate -l 6G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          if [[ ! -f /mnt/swapfile_lto ]]; then
+            sudo fallocate -l 6G /mnt/swapfile_lto && sudo chmod 600 /mnt/swapfile_lto && sudo mkswap /mnt/swapfile_lto && sudo swapon /mnt/swapfile_lto || echo "[WARN] Could not add extra swapfile; continuing with default runner swap."
+          fi
           df -h
           free -h
 
@@ -367,6 +366,7 @@ jobs:
             LLVM=1
             LLVM_IAS=1
             CROSS_COMPILE=aarch64-linux-gnu-
+            KCFLAGS="-D__ANDROID_COMMON_KERNEL__"
           )
 
           read -ra DEFCONFIG_ARR <<< "$DEFCONFIG_NAME"
