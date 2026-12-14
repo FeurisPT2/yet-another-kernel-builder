@@ -123,6 +123,8 @@ ARTIFACT_PREFIX="${ARTIFACT_TAG_PREFIX}-${GKI_VERSION}-${KERNEL_RELEASE}-${ROOT_
 [[ "$EFF_NTSYNC" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NTSYNC"
 [[ "$EFF_DROIDSPACES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-DS"
 
+KP_PATCH_COMMIT="disabled"
+
 # 1. Binary kernel image patching (requires raw Image)
 if [[ "$IMAGE_BASENAME" == "Image" ]]; then
 if [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
@@ -149,25 +151,37 @@ if [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
   mv -f "${PKG_DIR}/oImage" "${PKG_DIR}/Image"
   echo "[+] KernelPatch applied successfully."
 elif [[ "$EFF_KPM" == "true" ]]; then
-  echo "[+] Patching Image with SukiSU patch_linux (KPM)..."
-  PATCH_LINUX_BIN="${PKG_DIR}/patch_linux"
-  if ! curl -fL --retry 3 --retry-delay 3 \
-    "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/latest/download/patch_linux" \
-    -o "$PATCH_LINUX_BIN"; then
-    echo "[WARN] Failed to download latest patch_linux release; falling back to SukiSU_patch/kpm/patch_linux"
-    cp -f "${WORKDIR}/SukiSU_patch/kpm/patch_linux" "$PATCH_LINUX_BIN"
+  echo "[+] Building SukiSU kpimg & kptools from HEAD (includes ARM64 BTI & MTE fixes)..."
+  KP_SRC_DIR="${WORKDIR}/SukiSU_KernelPatch_patch"
+  rm -rf "$KP_SRC_DIR"
+  git clone --depth=1 https://github.com/SukiSU-Nova/SukiSU_KernelPatch_patch.git "$KP_SRC_DIR"
+  KP_PATCH_COMMIT="$(git -C "$KP_SRC_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+  echo "[+] SukiSU_KernelPatch_patch commit: ${KP_PATCH_COMMIT}"
+
+  make -C "${KP_SRC_DIR}/kernel" -j"$(nproc)" ANDROID=1 TARGET_COMPILE=aarch64-linux-gnu- kpimg
+  cmake -S "${KP_SRC_DIR}/tools" -B "${KP_SRC_DIR}/tools/build"
+  cmake --build "${KP_SRC_DIR}/tools/build" -j"$(nproc)"
+
+  cp -f "${KP_SRC_DIR}/kernel/kpimg" "${PKG_DIR}/kpimg"
+  cp -f "${KP_SRC_DIR}/tools/build/kptools" "${PKG_DIR}/kptools"
+  chmod +x "${PKG_DIR}/kptools"
+
+  kpimg_size="$(stat -c%s "${PKG_DIR}/kpimg")"
+  if [[ "$kpimg_size" -lt 1024 ]]; then
+    echo "[ERROR] Built kpimg is too small (${kpimg_size} bytes)" >&2
+    exit 1
   fi
-  chmod +x "$PATCH_LINUX_BIN"
+
   (
     cd "$PKG_DIR"
-    ./patch_linux
+    ./kptools -p -s 123 -i Image -k kpimg -o oImage
   )
   if [[ ! -s "${PKG_DIR}/oImage" ]]; then
-    echo "[ERROR] patch_linux did not produce oImage" >&2
+    echo "[ERROR] kptools did not produce oImage" >&2
     exit 1
   fi
   mv -f "${PKG_DIR}/oImage" "${PKG_DIR}/Image"
-  echo "[+] KPM patch applied successfully."
+  echo "[+] KPM patch applied successfully (kpimg=${kpimg_size} bytes, commit=${KP_PATCH_COMMIT})."
 fi
 
 # 2. Compressed kernel images
@@ -650,6 +664,38 @@ if [[ -n "${KERNEL_SOURCE_URL:-}" ]]; then
   SOURCE_URL_LINE="- **Kernel Source URL**: \`${KERNEL_SOURCE_URL}\`"
 fi
 
+# Extra metadata for Kernel Health. Keep URLs, free-form input and keys out of this section.
+report_builder_options() {
+  local name
+  local -a optional=(CLANG_OVERRIDE ROOT_BRANCH_OVERRIDE KERNEL_SUFFIX)
+  local -a choices=(CREATE_RELEASE)
+  if [[ "$SKIP_BOOT_IMG" == "true" ]]; then
+    optional+=(KERNEL_SOURCE_URL KERNEL_BRANCH KERNEL_SUBDIR EXTRA_CLONE_SPECS ANYKERNEL_URL)
+    choices+=(CLONE_SUBMODULES)
+    if [[ "${DEFCONFIG_NAME:-}" =~ ^[a-zA-Z0-9_./+[:space:]-]+$ && "${DEFCONFIG_NAME:-}" != *$'\n'* && "${DEFCONFIG_NAME:-}" != *$'\r'* ]]; then
+      printf -- '- **defconfig**: `%s`\n' "$DEFCONFIG_NAME"
+    fi
+  else
+    optional+=(KERNEL_BRANCH_OVERRIDE SUSFS_COMMIT_OVERRIDE STOCK_BOOT_URL CUSTOM_KPM_URLS)
+    choices+=(AUTO_MATCH_KMI_BRANCH)
+    if [[ "${REQUESTED_GKI:-}" == auto ]]; then
+      printf -- '- **gki_version**: `auto`\n'
+    fi
+  fi
+  for name in "${optional[@]}"; do
+    if [[ -n "${!name:-}" ]]; then
+      printf -- '- **%s**: `provided`\n' "${name,,}"
+    else
+      printf -- '- **%s**: `unset`\n' "${name,,}"
+    fi
+  done
+  for name in "${choices[@]}"; do
+    case "${!name:-}" in
+      true|false) printf -- '- **%s**: `%s`\n' "${name,,}" "${!name}" ;;
+    esac
+  done
+}
+
 cat > "${DIST_DIR}/BUILD_INFO.md" <<EOF
 # Kernel Build Report
 
@@ -670,11 +716,15 @@ ${STOCK_DETECT_LINE}
 - **Extra Packs**: \`${EXTRA_PACKS}\` (ntsync: \`${EFF_NTSYNC}\`, droidspaces: \`${EFF_DROIDSPACES}\`)
 - **LTO Mode**: \`${LTO_MODE}\`
 
+## Builder options
+$(report_builder_options)
+
 ## Upstream Commits
 - **Kernel Source**: \`${KERNEL_COMMIT}\`
 - **Root Repo**: \`${ROOT_COMMIT}\`
 - **SUSFS4KSU**: \`${SUSFS_COMMIT}\`
 - **SukiSU_patch**: \`${SUKISU_PATCH_COMMIT}\`
+- **SukiSU_KernelPatch_patch**: \`${KP_PATCH_COMMIT}\`
 - **WildKernels/kernel_patches**: \`${WILD_PATCHES_COMMIT}\`
 - **Baseband-guard**: \`${BBG_COMMIT}\`
 - **NoMount-Suite**: \`${NOMOUNT_COMMIT}\`

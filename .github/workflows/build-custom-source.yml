@@ -235,9 +235,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc binutils-aarch64-linux-gnu bison build-essential ccache cpio curl \
-            dwarves flex gawk git jq libelf-dev libssl-dev lld lz4 patch \
-            python3 unzip zip zstd xz-utils
+            bc binutils-aarch64-linux-gnu bison build-essential ccache cmake cpio curl \
+            dwarves flex gawk gcc-aarch64-linux-gnu git jq libelf-dev libssl-dev lld lz4 patch \
+            python3 unzip zip zlib1g-dev zstd xz-utils
 
       - name: Configure git identity
         run: |
@@ -446,6 +446,7 @@ jobs:
       - name: Package AnyKernel3 output
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CREATE_RELEASE: ${{ inputs.create_release }}
         run: bash scripts/package_outputs.sh
 
       - name: Publish build summary
