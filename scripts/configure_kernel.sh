@@ -9,6 +9,7 @@ ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
+EXTRA_PACKS="${EXTRA_PACKS:-none}"
 LTO_MODE="${LTO_MODE:-thin}"
 KERNEL_SUFFIX="${KERNEL_SUFFIX:-}"
 DEFCONFIG_NAME="${DEFCONFIG_NAME:-gki_defconfig}"
@@ -117,13 +118,72 @@ if [[ "$ENABLE_LZ4KD" == "true" ]]; then
   fi
 fi
 
-if [[ "$ENABLE_BBR" == "true" ]]; then
+if [[ "$ENABLE_BBR" == "true" || "$EXTRA_PACKS" == *"net"* ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --enable CONFIG_TCP_CONG_ADVANCED \
     --enable CONFIG_TCP_CONG_BBR \
     --enable CONFIG_NET_SCH_FQ \
     --enable CONFIG_DEFAULT_BBR \
     --set-str CONFIG_DEFAULT_TCP_CONG bbr
+fi
+
+if [[ "$EXTRA_PACKS" == *"net"* ]]; then
+  echo "[+] Enabling extended networking configs (WireGuard, TTL/HL, TPROXY, IPSet, NFTables, CAKE, CIFS)..."
+  "$CFG_TOOL" --file "$DEFCONFIG" \
+    --enable CONFIG_WIREGUARD \
+    --enable CONFIG_NETFILTER_XT_TARGET_HL \
+    --enable CONFIG_IP_NF_TARGET_TTL \
+    --enable CONFIG_IP6_NF_TARGET_HL \
+    --enable CONFIG_NETFILTER_XT_TARGET_TPROXY \
+    --enable CONFIG_NETFILTER_XT_MATCH_SOCKET \
+    --enable CONFIG_NF_TPROXY_IPV4 \
+    --enable CONFIG_NF_TPROXY_IPV6 \
+    --enable CONFIG_IP_SET \
+    --enable CONFIG_IP_SET_HASH_IP \
+    --enable CONFIG_IP_SET_HASH_NET \
+    --enable CONFIG_NF_TABLES \
+    --enable CONFIG_NF_TABLES_INET \
+    --enable CONFIG_NFT_CT \
+    --enable CONFIG_NFT_NAT \
+    --enable CONFIG_NFT_MASQ \
+    --enable CONFIG_NFT_TPROXY \
+    --enable CONFIG_NET_SCH_CAKE \
+    --enable CONFIG_NET_SCH_FQ_CODEL \
+    --enable CONFIG_CIFS
+fi
+
+if [[ "$EXTRA_PACKS" == *"ntsync"* ]]; then
+  if grep -q 'config NTSYNC' "${KERNEL_DIR}/drivers/misc/Kconfig"; then
+    "$CFG_TOOL" --file "$DEFCONFIG" --enable CONFIG_NTSYNC
+    echo "[+] Enabled CONFIG_NTSYNC=y"
+  else
+    echo "[WARN] config NTSYNC not found in drivers/misc/Kconfig; skipping CONFIG_NTSYNC."
+  fi
+fi
+
+if [[ "$EXTRA_PACKS" == *"droidspaces"* ]]; then
+  echo "[+] Enabling Docker / LXC / DroidSpaces container configs..."
+  "$CFG_TOOL" --file "$DEFCONFIG" \
+    --enable CONFIG_PID_NS \
+    --enable CONFIG_SYSVIPC \
+    --enable CONFIG_POSIX_MQUEUE \
+    --enable CONFIG_IPC_NS \
+    --enable CONFIG_USER_NS \
+    --enable CONFIG_NET_NS \
+    --enable CONFIG_UTS_NS \
+    --enable CONFIG_DEVTMPFS \
+    --enable CONFIG_BINFMT_MISC \
+    --enable CONFIG_BINFMT_SCRIPT \
+    --enable CONFIG_BINFMT_ELF \
+    --enable CONFIG_CGROUPS \
+    --enable CONFIG_CGROUP_DEVICE \
+    --enable CONFIG_CGROUP_PIDS \
+    --enable CONFIG_MEMCG \
+    --enable CONFIG_BRIDGE \
+    --enable CONFIG_VETH \
+    --enable CONFIG_MACVLAN \
+    --enable CONFIG_NETFILTER_XT_MATCH_ADDRTYPE \
+    --enable CONFIG_NETFILTER_XT_MATCH_CONNTRACK
 fi
 
 case "$LTO_MODE" in

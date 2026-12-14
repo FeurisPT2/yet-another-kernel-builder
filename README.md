@@ -62,6 +62,12 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 
 > **Lưu ý khi dùng NoMount-Suite (`stealth-max` / `full` / `enable_nomount=true`)**: Sau khi flash kernel đã tích hợp sẵn `CONFIG_NOMOUNT=y`, hãy flash gói **`00_NoMount-Module.zip`** từ [NoMount-Suite Releases](https://github.com/Bouteillepleine/NoMount-Suite/releases/latest) (không dùng gói `01_NoMount-Module-LKM.zip` dành cho stock kernel). Chạy `nomount check` trong root shell để kiểm tra trạng thái.
 
+### Gói mở rộng `extra_packs` (kiểu WildKernels)
+Cả hai workflow đều có lựa chọn **`extra_packs`** (`none`, `net`, `net+ntsync`, `net+droidspaces`, `net+ntsync+droidspaces`, `ntsync`, `droidspaces`):
+- **`net`** *(mặc định)*: Bật `WireGuard` trong nhân, `TTL/HL target`, `TPROXY`, `IPSet`, `NFTables`, `CAKE/FQ`, `CIFS` và `TCP BBR`.
+- **`ntsync`**: Backport driver `CONFIG_NTSYNC=y` từ WildKernels cho giả lập PC Winlator/Wine/Proton (GKI `5.10`–`6.12`).
+- **`droidspaces`**: Tích hợp `ravindu644/Droidspaces-OSS` (SYSVIPC kABI fix + namespaces/cgroups/veth/bridge) để chạy Docker / LXC / Linux container native trên Android.
+
 ---
 
 ## 4. Hai Workflow chính

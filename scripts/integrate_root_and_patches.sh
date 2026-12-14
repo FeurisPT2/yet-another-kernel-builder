@@ -12,6 +12,7 @@ ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
 ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
+EXTRA_PACKS="${EXTRA_PACKS:-none}"
 
 VERSIONS_FILE="${WORKDIR}/versions.env"
 : > "$VERSIONS_FILE"
@@ -297,19 +298,28 @@ setup_sukisu_patch_repo() {
   echo "SUKISU_PATCH_COMMIT=${patch_commit}" >> "$VERSIONS_FILE"
 }
 
-setup_stealth_patches() {
-  if [[ "$ENABLE_STEALTH_PATCHES" != "true" ]]; then
-    echo "[+] Skipping WildKernels stealth patches"
-    echo "WILD_PATCHES_COMMIT=disabled" >> "$VERSIONS_FILE"
+ensure_wild_patches_repo() {
+  if [[ -d "${WORKDIR}/Wild_patches/.git" ]]; then
     return 0
   fi
-
   rm -rf "${WORKDIR}/Wild_patches"
   echo "[+] Cloning WildKernels/kernel_patches..."
   git clone --depth=1 https://github.com/WildKernels/kernel_patches.git "${WORKDIR}/Wild_patches"
   local wild_commit
   wild_commit="$(git -C "${WORKDIR}/Wild_patches" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
   echo "WILD_PATCHES_COMMIT=${wild_commit}" >> "$VERSIONS_FILE"
+}
+
+setup_stealth_patches() {
+  if [[ "$ENABLE_STEALTH_PATCHES" != "true" ]]; then
+    echo "[+] Skipping WildKernels stealth patches"
+    if [[ "$EXTRA_PACKS" != *"ntsync"* ]]; then
+      echo "WILD_PATCHES_COMMIT=disabled" >> "$VERSIONS_FILE"
+    fi
+    return 0
+  fi
+
+  ensure_wild_patches_repo
 
   try_apply_patch "fake_config" "${WORKDIR}/Wild_patches/common/fake_config.patch"
   try_apply_patch "hide_adb_jdwp_sockets" "${WORKDIR}/Wild_patches/common/hide_adb_jdwp_sockets.patch"
@@ -408,6 +418,84 @@ setup_nomount() {
   cp -f "${WORKDIR}/NoMount-Suite/hookless/src/nomount.h" "${KERNEL_DIR}/fs/nomount.h"
 }
 
+setup_ntsync() {
+  if [[ "$EXTRA_PACKS" != *"ntsync"* ]]; then
+    echo "[+] Skipping NTSync"
+    return 0
+  fi
+
+  if [[ "$GKI_VERSION" == kernel-* ]]; then
+    echo "[WARN] NTSync patches target GKI 5.10-6.12; skipping for ${GKI_VERSION}."
+    return 0
+  fi
+
+  ensure_wild_patches_repo
+
+  if [[ "$GKI_VERSION" == "android16-6.12" ]]; then
+    echo "[+] Removing pre-existing ntsync files for android16-6.12..."
+    rm -f "${KERNEL_DIR}/include/uapi/linux/ntsync.h" "${KERNEL_DIR}/drivers/misc/ntsync.c"
+  fi
+
+  local compat_patch
+  case "$GKI_VERSION" in
+    android12-5.10|android13-5.10)
+      compat_patch="${WORKDIR}/Wild_patches/common/ntsync/ntsync_compat_android12-5.10.patch"
+      ;;
+    android13-5.15|android14-5.15)
+      compat_patch="${WORKDIR}/Wild_patches/common/ntsync/ntsync_compat_android13-5.15.patch"
+      ;;
+    android14-6.1|android15-6.6|android16-6.12)
+      compat_patch="${WORKDIR}/Wild_patches/common/ntsync/ntsync_compat_${GKI_VERSION}.patch"
+      ;;
+    *)
+      echo "[WARN] Unsupported GKI_VERSION for NTSync: ${GKI_VERSION}; skipping."
+      return 0
+      ;;
+  esac
+
+  try_apply_patch "ntsync compat (${GKI_VERSION})" "$compat_patch"
+  try_apply_patch "ntsync base" "${WORKDIR}/Wild_patches/common/ntsync/ntsync_base.patch"
+}
+
+setup_droidspaces() {
+  if [[ "$EXTRA_PACKS" != *"droidspaces"* ]]; then
+    echo "[+] Skipping DroidSpaces-OSS"
+    echo "DROIDSPACES_COMMIT=disabled" >> "$VERSIONS_FILE"
+    return 0
+  fi
+
+  rm -rf "${WORKDIR}/Droidspaces-OSS"
+  echo "[+] Cloning ravindu644/Droidspaces-OSS..."
+  git clone --depth=1 https://github.com/ravindu644/Droidspaces-OSS.git "${WORKDIR}/Droidspaces-OSS"
+
+  local ds_commit
+  ds_commit="$(git -C "${WORKDIR}/Droidspaces-OSS" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+  echo "DROIDSPACES_COMMIT=${ds_commit}" >> "$VERSIONS_FILE"
+
+  local ds_patches="${WORKDIR}/Droidspaces-OSS/Documentation/resources/kernel-patches/GKI"
+  case "$GKI_VERSION" in
+    android16-6.12)
+      try_apply_patch "DroidSpaces sysvipc kABI (6.12)" "${ds_patches}/kernel-6.12/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch"
+      if [[ -f "${KERNEL_DIR}/ipc/namespace.c" ]] && ! grep -q 'EXPORT_SYMBOL_GPL(put_ipc_ns);' "${KERNEL_DIR}/ipc/namespace.c"; then
+        printf '\nEXPORT_SYMBOL_GPL(put_ipc_ns);\n' >> "${KERNEL_DIR}/ipc/namespace.c"
+      fi
+      if [[ -f "${KERNEL_DIR}/ipc/msgutil.c" ]] && ! grep -q 'EXPORT_SYMBOL_GPL(init_ipc_ns);' "${KERNEL_DIR}/ipc/msgutil.c"; then
+        printf '\nEXPORT_SYMBOL_GPL(init_ipc_ns);\n' >> "${KERNEL_DIR}/ipc/msgutil.c"
+      fi
+      ;;
+    android15-6.6|android14-6.1|android14-5.15|android13-5.15)
+      try_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
+      ;;
+    android12-5.10|android13-5.10)
+      try_apply_patch "DroidSpaces sysvipc kABI" "${ds_patches}/below-kernel-6.12/001.GKI-below-kernel-6.12-fix_sysvipc_kabi_6_7_8.patch"
+      try_apply_patch "DroidSpaces posix_mqueue kABI (5.10)" "${ds_patches}/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch"
+      ;;
+    kernel-4.19|kernel-5.4)
+      echo "[+] Non-GKI series ${GKI_VERSION}: skipping GKI kABI padding patches for DroidSpaces."
+      ;;
+  esac
+}
+
 setup_root_impl
 setup_nomount
 setup_susfs
@@ -415,6 +503,8 @@ setup_sukisu_patch_repo
 setup_stealth_patches
 setup_baseband_guard
 setup_lz4kd
+setup_ntsync
+setup_droidspaces
 cleanup_protected_exports
 
 echo "[+] Root and patch integration complete. Recorded versions:"

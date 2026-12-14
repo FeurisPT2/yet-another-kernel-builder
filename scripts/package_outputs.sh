@@ -15,6 +15,7 @@ ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
 ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
+EXTRA_PACKS="${EXTRA_PACKS:-none}"
 LTO_MODE="${LTO_MODE:-thin}"
 KPATCH_SUPERKEY="${KPATCH_SUPERKEY:-}"
 STOCK_BOOT_URL="${STOCK_BOOT_URL:-}"
@@ -65,6 +66,9 @@ fi
 [[ "$ENABLE_NOMOUNT" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NM"
 [[ "$ENABLE_STEALTH_PATCHES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-STEALTH"
 [[ "$ENABLE_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
+[[ "$EXTRA_PACKS" == *"net"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NET"
+[[ "$EXTRA_PACKS" == *"ntsync"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NTSYNC"
+[[ "$EXTRA_PACKS" == *"droidspaces"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-DS"
 
 # 1. Binary kernel image patching (requires raw Image)
 if [[ "$IMAGE_BASENAME" == "Image" ]]; then
@@ -149,6 +153,9 @@ KERNEL_STR="${ARTIFACT_TAG_PREFIX} ${KERNEL_RELEASE} (${ROOT_IMPL}"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+KP"
 [[ "$ENABLE_BBG" == "true" ]] && KERNEL_STR="${KERNEL_STR}+BBG"
 [[ "$ENABLE_NOMOUNT" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NM"
+[[ "$EXTRA_PACKS" == *"net"* ]] && KERNEL_STR="${KERNEL_STR}+NET"
+[[ "$EXTRA_PACKS" == *"ntsync"* ]] && KERNEL_STR="${KERNEL_STR}+NTSYNC"
+[[ "$EXTRA_PACKS" == *"droidspaces"* ]] && KERNEL_STR="${KERNEL_STR}+DS"
 KERNEL_STR="${KERNEL_STR})"
 
 if grep -q '^kernel\.string=' "${AK3_DIR}/anykernel.sh"; then
@@ -309,6 +316,7 @@ SUKISU_PATCH_COMMIT="unknown"
 WILD_PATCHES_COMMIT="unknown"
 BBG_COMMIT="unknown"
 NOMOUNT_COMMIT="unknown"
+DROIDSPACES_COMMIT="unknown"
 if [[ -f "${WORKDIR}/versions.env" ]]; then
   # shellcheck disable=SC1090
   source "${WORKDIR}/versions.env"
@@ -349,6 +357,7 @@ ${STOCK_DETECT_LINE}
 - **Stealth Patches (WildKernels)**: \`${ENABLE_STEALTH_PATCHES}\`
 - **ZRAM / LZ4KD**: \`${ENABLE_LZ4KD}\`
 - **TCP BBR**: \`${ENABLE_BBR}\`
+- **Extra Packs**: \`${EXTRA_PACKS}\`
 - **LTO Mode**: \`${LTO_MODE}\`
 
 ## Upstream Commits
@@ -359,6 +368,7 @@ ${STOCK_DETECT_LINE}
 - **WildKernels/kernel_patches**: \`${WILD_PATCHES_COMMIT}\`
 - **Baseband-guard**: \`${BBG_COMMIT}\`
 - **NoMount-Suite**: \`${NOMOUNT_COMMIT}\`
+- **DroidSpaces-OSS**: \`${DROIDSPACES_COMMIT}\`
 
 ## Artifacts & SHA256 Checksums
 \`\`\`

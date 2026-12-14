@@ -123,6 +123,19 @@ on:
         required: false
         default: true
         type: boolean
+      extra_packs:
+        description: "WildKernels extended packs (net: WireGuard/TTL/NFTables/CIFS, ntsync: Winlator, droidspaces: Docker/LXC)"
+        required: true
+        default: "net"
+        type: choice
+        options:
+          - none
+          - net
+          - net+ntsync
+          - net+droidspaces
+          - net+ntsync+droidspaces
+          - ntsync
+          - droidspaces
       lto_mode:
         description: "Clang LTO Mode"
         required: true
@@ -179,6 +192,7 @@ jobs:
       ROOT_IMPL: ${{ inputs.root_impl }}
       ROOT_BRANCH_OVERRIDE: ${{ inputs.root_branch_override }}
       FEATURE_PRESET: ${{ inputs.feature_preset }}
+      EXTRA_PACKS: ${{ inputs.extra_packs }}
       LTO_MODE: ${{ inputs.lto_mode }}
       KERNEL_SUFFIX: ${{ inputs.kernel_suffix }}
       KPATCH_SUPERKEY: ${{ inputs.kpatch_superkey }}
