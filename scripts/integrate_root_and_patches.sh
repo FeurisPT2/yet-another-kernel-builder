@@ -496,9 +496,62 @@ setup_droidspaces() {
   esac
 }
 
+should_bridge_nomount_susfs() {
+  [[ "$ENABLE_NOMOUNT" == "true" && "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]
+}
+
+park_nomount_task_mmu() {
+  should_bridge_nomount_susfs || return 0
+  echo "[+] Temporarily parking NoMount show_map_vma block so SUSFS Hunk #3 applies cleanly..."
+  KERNEL_DIR="$KERNEL_DIR" WORKDIR="$WORKDIR" python3 - <<'PY'
+import os, pathlib, re
+
+mmu = pathlib.Path(os.environ["KERNEL_DIR"]) / "fs/proc/task_mmu.c"
+snippet_path = pathlib.Path(os.environ["WORKDIR"]) / ".nomount_task_mmu.snippet"
+text = mmu.read_text(encoding="utf-8")
+
+pattern = re.compile(
+    r"(\t\tdev = inode->i_sb->s_dev;\n\t\tino = inode->i_ino;\n)"
+    r"(#ifdef CONFIG_NOMOUNT\n.*?vfs_map_meta_override.*?\n#endif\n)"
+    r"(\t\tpgoff = \(\(loff_t\)vma->vm_pgoff\) << PAGE_SHIFT;)",
+    re.DOTALL,
+)
+matches = pattern.findall(text)
+assert len(matches) == 1, f"Expected 1 NoMount show_map_vma block, found {len(matches)}"
+snippet_path.write_text(matches[0][1], encoding="utf-8")
+new_text, count = pattern.subn(r"\1\3", text, count=1)
+assert count == 1, f"Expected 1 substitution removing NoMount block, got {count}"
+mmu.write_text(new_text, encoding="utf-8")
+PY
+}
+
+restore_nomount_task_mmu() {
+  should_bridge_nomount_susfs || return 0
+  echo "[+] Restoring NoMount show_map_vma block alongside SUSFS in fs/proc/task_mmu.c..."
+  KERNEL_DIR="$KERNEL_DIR" WORKDIR="$WORKDIR" python3 - <<'PY'
+import os, pathlib
+
+mmu = pathlib.Path(os.environ["KERNEL_DIR"]) / "fs/proc/task_mmu.c"
+snippet_path = pathlib.Path(os.environ["WORKDIR"]) / ".nomount_task_mmu.snippet"
+text = mmu.read_text(encoding="utf-8")
+snippet = snippet_path.read_text(encoding="utf-8")
+
+anchor = "\t\tdev = inode->i_sb->s_dev;\n\t\tino = inode->i_ino;\n"
+pgoff = "\t\tpgoff = ((loff_t)vma->vm_pgoff) << PAGE_SHIFT;"
+target = anchor + pgoff
+count = text.count(target)
+assert count == 1, f"Expected 1 restore target in fs/proc/task_mmu.c, found {count}"
+new_text = text.replace(target, anchor + snippet + pgoff, 1)
+mmu.write_text(new_text, encoding="utf-8")
+snippet_path.unlink(missing_ok=True)
+PY
+}
+
 setup_root_impl
 setup_nomount
+park_nomount_task_mmu
 setup_susfs
+restore_nomount_task_mmu
 setup_sukisu_patch_repo
 setup_stealth_patches
 setup_baseband_guard
