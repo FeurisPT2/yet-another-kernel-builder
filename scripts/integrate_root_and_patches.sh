@@ -132,7 +132,7 @@ setup_root_impl() {
   case "$ROOT_IMPL" in
     sukisu-nova)
       ROOT_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
-      ROOT_BRANCH="builtin"
+      ROOT_BRANCH="builtin-new"
       NATIVE_SUSFS="true"
       ;;
     kernelsu-next)

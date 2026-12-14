@@ -25,7 +25,7 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 ### Nhóm KernelSU & Fork (biên dịch trực tiếp vào nhân)
 | Giá trị `root_impl` | Dự án | Nhánh mặc định | SUSFS tích hợp sẵn | Ghi chú |
 | :--- | :--- | :--- | :---: | :--- |
-| `sukisu-nova` *(mặc định)* | `SukiSU-Nova/SukiSU-Nova` | `builtin` | Có | Hỗ trợ KPM (`patch_linux`), SUSFS, NyaZygisk |
+| `sukisu-nova` *(mặc định)* | `SukiSU-Nova/SukiSU-Nova` | `builtin-new` | Có | Hỗ trợ KPM (`patch_linux`), SUSFS (`INLINE_HOOK`), AVC log spoofing, CPU/vvar spoofing, UTS/version spoofing, module blacklist, hosts redirect, NyaZygisk |
 | `kernelsu-next` | `pershoot/KernelSU-Next` / `KernelSU-Next` | `next-susfs` / `dev` | Có (`next-susfs`) | Nhánh `pershoot/next-susfs` khi bật SUSFS |
 | `bakasu` | `Baka-SU/BakaSU` | `main` | Có | Tiền thân là ReSukiSU |
 | `finasu` | `LyraVoid/FinaSU` | `master` | Có | Tích hợp FolkZygisk, Folk-Mount |

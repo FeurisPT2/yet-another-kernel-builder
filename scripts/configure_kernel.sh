@@ -62,11 +62,26 @@ if [[ "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --enable CONFIG_KSU \
     --enable CONFIG_KPROBES
+
+  if [[ "$ROOT_IMPL" == "sukisu-nova" && -f "${KERNEL_DIR}/drivers/kernelsu/Kconfig" ]]; then
+    KSU_KCFG="${KERNEL_DIR}/drivers/kernelsu/Kconfig"
+    for ksu_sym in CONFIG_KSU_LSM_SECURITY_HOOKS CONFIG_KSU_FEATURE_ADBROOT CONFIG_KSU_HOSTSREDIRECT; do
+      sym_name="${ksu_sym#CONFIG_}"
+      if grep -q "config ${sym_name}" "$KSU_KCFG"; then
+        "$CFG_TOOL" --file "$DEFCONFIG" --enable "$ksu_sym"
+      fi
+    done
+    if [[ "$ENABLE_SUSFS" != "true" ]] && grep -q 'config KSU_HACK_ARM64_BRANCH_LINK' "$KSU_KCFG"; then
+      "$CFG_TOOL" --file "$DEFCONFIG" --enable CONFIG_KSU_HACK_ARM64_BRANCH_LINK
+    fi
+    echo "[+] Enabled SukiSU-Nova builtin-new feature options."
+  fi
 fi
 
 if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
     --enable CONFIG_KSU_SUSFS \
+    --enable CONFIG_KSU_SUSFS_INLINE_HOOK \
     --enable CONFIG_KSU_SUSFS_SUS_PATH \
     --enable CONFIG_KSU_SUSFS_SUS_MOUNT \
     --enable CONFIG_KSU_SUSFS_SUS_KSTAT \
