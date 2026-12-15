@@ -385,7 +385,7 @@ PY
     try_apply_patch "69_hide_stuff" "${WORKDIR}/SukiSU_patch/69_hide_stuff.patch"
 
     KERNEL_DIR="$KERNEL_DIR" WORKDIR="$WORKDIR" python3 - <<'PY'
-import os, pathlib
+import os, pathlib, re
 
 mmu = pathlib.Path(os.environ["KERNEL_DIR"]) / "fs/proc/task_mmu.c"
 snippet_path = pathlib.Path(os.environ["WORKDIR"]) / ".susfs_open_redirect_task_mmu.snippet"
@@ -398,7 +398,29 @@ if mmu.is_file():
         text = text.replace(anchor, anchor + snippet_path.read_text(encoding="utf-8"), 1)
         snippet_path.unlink(missing_ok=True)
     text = text.replace("\tstruct dentry *dentry;\n", "\tstruct dentry *dentry = NULL;\n")
+    text = re.sub(
+        r"\bdentry\s*=\s*file->f_path\.dentry;",
+        "dentry = file ? file->f_path.dentry : NULL;",
+        text,
+    )
+    text = re.sub(
+        r"if\s*\(\s*dentry\s*\)\s*\{(\s*const char \*path = \(const char \*\)dentry->d_name\.name;)",
+        r"if (dentry && dentry->d_name.name) {\1",
+        text,
+    )
+    assert not re.search(r"\bdentry\s*=\s*file->f_path\.dentry;", text), (
+        "Unguarded file->f_path.dentry remains in task_mmu.c"
+    )
     mmu.write_text(text, encoding="utf-8")
+
+base = pathlib.Path(os.environ["KERNEL_DIR"]) / "fs/proc/base.c"
+if base.is_file():
+    btext = base.read_text(encoding="utf-8")
+    btext = btext.replace(
+        'if (strstr(vma->vm_file->f_path.dentry->d_name.name, "lineage"))',
+        'if (vma->vm_file->f_path.dentry && vma->vm_file->f_path.dentry->d_name.name && strstr(vma->vm_file->f_path.dentry->d_name.name, "lineage"))',
+    )
+    base.write_text(btext, encoding="utf-8")
 PY
   fi
 }
