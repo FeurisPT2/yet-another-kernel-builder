@@ -359,7 +359,47 @@ setup_stealth_patches() {
   fi
 
   if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
+    # SUSFS gki-android13-5.15 OPEN_REDIRECT block contains a second `pgoff = ...`
+    # line inside show_map_vma(); park it so 69_hide_stuff.patch cannot mis-apply
+    # with fuzz onto the wrong site.
+    KERNEL_DIR="$KERNEL_DIR" WORKDIR="$WORKDIR" python3 - <<'PY'
+import os, pathlib, re
+
+mmu = pathlib.Path(os.environ["KERNEL_DIR"]) / "fs/proc/task_mmu.c"
+snippet_path = pathlib.Path(os.environ["WORKDIR"]) / ".susfs_open_redirect_task_mmu.snippet"
+if mmu.is_file():
+    text = mmu.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"(\t\tstruct inode \*inode = file_inode\(vma->vm_file\);\n)"
+        r"(#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT\n.*?SUSFS_IS_INODE_OPEN_REDIRECT.*?#endif[^\n]*\n)",
+        re.DOTALL,
+    )
+    m = pattern.search(text)
+    if m:
+        snippet_path.write_text(m.group(2), encoding="utf-8")
+        new_text, count = pattern.subn(r"\1", text, count=1)
+        assert count == 1, f"Expected 1 SUSFS OPEN_REDIRECT removal, got {count}"
+        mmu.write_text(new_text, encoding="utf-8")
+PY
+
     try_apply_patch "69_hide_stuff" "${WORKDIR}/SukiSU_patch/69_hide_stuff.patch"
+
+    KERNEL_DIR="$KERNEL_DIR" WORKDIR="$WORKDIR" python3 - <<'PY'
+import os, pathlib
+
+mmu = pathlib.Path(os.environ["KERNEL_DIR"]) / "fs/proc/task_mmu.c"
+snippet_path = pathlib.Path(os.environ["WORKDIR"]) / ".susfs_open_redirect_task_mmu.snippet"
+if mmu.is_file():
+    text = mmu.read_text(encoding="utf-8")
+    if snippet_path.is_file():
+        anchor = "\t\tstruct inode *inode = file_inode(vma->vm_file);\n"
+        count = text.count(anchor)
+        assert count == 1, f"Expected 1 SUSFS OPEN_REDIRECT restore target, got {count}"
+        text = text.replace(anchor, anchor + snippet_path.read_text(encoding="utf-8"), 1)
+        snippet_path.unlink(missing_ok=True)
+    text = text.replace("\tstruct dentry *dentry;\n", "\tstruct dentry *dentry = NULL;\n")
+    mmu.write_text(text, encoding="utf-8")
+PY
   fi
 }
 
