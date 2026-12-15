@@ -208,7 +208,19 @@ if [[ "$EXTRA_PACKS" == *"droidspaces"* ]]; then
     --enable CONFIG_VETH \
     --enable CONFIG_MACVLAN \
     --enable CONFIG_NETFILTER_XT_MATCH_ADDRTYPE \
-    --enable CONFIG_NETFILTER_XT_MATCH_CONNTRACK
+    --enable CONFIG_NETFILTER_XT_MATCH_CONNTRACK \
+    --enable CONFIG_TMPFS_POSIX_ACL \
+    --enable CONFIG_TMPFS_XATTR \
+    --enable CONFIG_IP6_NF_NAT \
+    --enable CONFIG_IP6_NF_TARGET_MASQUERADE \
+    --enable CONFIG_IP_NF_TARGET_REJECT \
+    --enable CONFIG_IP6_NF_TARGET_REJECT \
+    --enable CONFIG_NETFILTER_XT_TARGET_LOG \
+    --enable CONFIG_NETFILTER_XT_MATCH_RECENT \
+    --enable CONFIG_IP_SET \
+    --enable CONFIG_IP_SET_HASH_IP \
+    --enable CONFIG_IP_SET_HASH_NET \
+    --enable CONFIG_NETFILTER_XT_SET
   # CGROUP_DEVICE / CGROUP_PIDS change struct css_set / task_struct -> break GKI KMI
   if [[ "$GKI_VERSION" == kernel-* ]]; then
     "$CFG_TOOL" --file "$DEFCONFIG" \
