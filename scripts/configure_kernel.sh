@@ -106,7 +106,12 @@ fi
 
 if [[ "$ENABLE_KPM" == "true" && ( "$ROOT_IMPL" == "sukisu-nova" || "$ROOT_IMPL" == "kazesu" ) ]]; then
   "$CFG_TOOL" --file "$DEFCONFIG" \
-    --enable CONFIG_KPM
+    --enable CONFIG_KPM \
+    --disable CONFIG_ARM64_BTI_KERNEL
+  echo "[+] Enabled CONFIG_KPM and disabled CONFIG_ARM64_BTI_KERNEL for kpimg/KPM compatibility on ARMv9 CPUs"
+elif [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]]; then
+  "$CFG_TOOL" --file "$DEFCONFIG" --disable CONFIG_ARM64_BTI_KERNEL
+  echo "[+] Disabled CONFIG_ARM64_BTI_KERNEL for KernelPatch compatibility on ARMv9 CPUs"
 fi
 
 if [[ "$ENABLE_BBG" == "true" ]]; then
