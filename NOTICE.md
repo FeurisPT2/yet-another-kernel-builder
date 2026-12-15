@@ -82,9 +82,11 @@ Tài liệu này lưu lại toàn bộ cấu hình chuẩn, các lỗi đặc th
   fastboot flash boot_a <file>-boot-lz4.img   # hoặc boot_b tùy slot active
   ```
   (Kiểm tra slot hiện tại bằng `fastboot getvar current-slot`; ưu tiên dùng bản `-boot-lz4.img` vì stock `corot` nén `lz4_legacy`, không dùng `boot.img` raw khi muốn đồng bộ kiểu nén stock; lưu ý cảnh báo AVB footer của `init_boot` không ảnh hưởng tới phân vùng `boot`).
-- **Cài & update NoMount-Suite (`proto27`):**
+- **Cài & update NoMount-Suite (`proto27`) trong tương lai:**
   - Phải cài đúng file **`00_NoMount-Module-...-proto27.zip`** trong Release đi kèm kernel `NMp27`.
-  - **Không bấm nút Update trực tiếp trong SukiSU-Nova Manager**, vì `module.prop` gốc trỏ về bản proto `29` sẽ ghi đè `bin/arm64-v8a/nm` làm NoMount báo không thấy engine (`no engine`, không gây bootloop). Nếu lỡ bấm nhầm, chỉ cần flash lại file `*-proto27.zip`.
+  - **Tự động chống bấm nhầm Update:** Mọi file `*-proto27.zip` do repo này đóng gói (bằng [repack_nomount_module.sh](scripts/repack_nomount_module.sh)) đã **tự động xóa dòng `updateJson=`** khỏi `module.prop` và gắn nhãn `[Netlink proto 27]` vào `description`, nên SukiSU-Nova / KernelSU Manager sẽ không hiện nút Update ghi đè về bản gốc cổng `29`. (Nếu từng cài bản cũ có `updateJson` và lỡ bấm nhầm, NoMount chỉ báo `no engine` chứ không bootloop — flash lại file `*-proto27.zip` là chạy lại ngay.)
+  - **Trường hợp A — Tác giả chỉ cập nhật userspace / WebUI / script (không đổi kernel engine):** Chạy workflow nhanh **`Repack NoMount-Suite Module (Custom Netlink Proto)`** ([repack-nomount-proto.yml](.github/workflows/repack-nomount-proto.yml)) với `nomount_nl_proto=27` (chạy xong sau ~30 giây, không cần build lại kernel) → tải file `00_NoMount-Module-vX.Y.Z-proto27.zip` từ Release mới và flash đè trong Manager.
+  - **Trường hợp B — Tác giả cập nhật kernel engine (`fs/nomount.c` hoặc NoMount Doctor báo lệch version với engine):** Chạy lại `build-gki-kernel.yml` với `nomount_nl_proto=27` → flash cả kernel mới lẫn file `*-proto27.zip` đi kèm Release.
 
 ---
 
@@ -156,3 +158,4 @@ Tài liệu này lưu lại toàn bộ cấu hình chuẩn, các lỗi đặc th
 | `c00182a` | Tự động tắt `CONFIG_ARM64_BTI_KERNEL` khi bật KPM / KernelPatch | `scripts/configure_kernel.sh` |
 | `1d2f24b` | Bọc kiểm tra `NULL` cho `69_hide_stuff.patch` trong `task_mmu.c` và `base.c` (fix panic `zygote64`) | `scripts/integrate_root_and_patches.sh` |
 | `e8137be` | Thêm `nomount_nl_proto` (cổng `27` cho K60 Ultra) + tự động repack `bin/arm64-v8a/nm` | `.github/workflows/*.yml`, `scripts/integrate_root_and_patches.sh`, `scripts/package_outputs.sh` |
+| *(repack-nomount)* | Thêm workflow `repack-nomount-proto.yml` (~30s) & script `repack_nomount_module.sh` xóa `updateJson=` cho bản `proto != 29` | `.github/workflows/repack-nomount-proto.yml`, `scripts/repack_nomount_module.sh`, `scripts/package_outputs.sh` |

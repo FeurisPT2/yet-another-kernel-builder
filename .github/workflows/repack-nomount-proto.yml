@@ -1,0 +1,178 @@
+name: Repack NoMount-Suite Module (Custom Netlink Proto)
+
+on:
+  workflow_dispatch:
+    inputs:
+      nomount_nl_proto:
+        description: "Target Netlink protocol matching your kernel (e.g. 27 for Redmi K60 Ultra / Xiaomi Goodix FP)"
+        required: true
+        default: "27"
+        type: string
+      nomount_release_tag:
+        description: "Optional Bouteillepleine/NoMount-Suite release tag (empty = latest stable release)"
+        required: false
+        default: ""
+        type: string
+      create_release:
+        description: "Publish repacked module to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  repack:
+    name: Repack NoMount-Suite (proto ${{ inputs.nomount_nl_proto }})
+    runs-on: ubuntu-24.04
+
+    env:
+      NOMOUNT_NL_PROTO: ${{ inputs.nomount_nl_proto }}
+      NOMOUNT_RELEASE_TAG: ${{ inputs.nomount_release_tag }}
+
+    steps:
+      - name: Validate inputs
+        run: |
+          if [[ ! "$NOMOUNT_NL_PROTO" =~ ^[0-9]+$ ]] || (( NOMOUNT_NL_PROTO < 1 || NOMOUNT_NL_PROTO > 31 )); then
+            echo "[ERROR] Invalid nomount_nl_proto '${NOMOUNT_NL_PROTO}'. Must be an integer between 1 and 31." >&2
+            exit 1
+          fi
+          if [[ "$NOMOUNT_NL_PROTO" == "29" ]]; then
+            echo "[ERROR] Upstream NoMount-Suite release already uses Netlink protocol 29; no repack needed." >&2
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils-aarch64-linux-gnu curl gcc-aarch64-linux-gnu python3 unzip zip
+
+      - name: Download upstream NoMount-Suite module ZIP
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p upstream_dl
+          meta="$(python3 - <<'PY'
+          import json, os, sys, urllib.request
+
+          repo = "Bouteillepleine/NoMount-Suite"
+          tag = os.environ.get("NOMOUNT_RELEASE_TAG", "").strip()
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "yet-another-kernel-builder",
+          }
+          token = os.environ.get("GITHUB_TOKEN", "").strip()
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          def fetch_json(url):
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          if tag:
+              releases = [fetch_json(f"https://api.github.com/repos/{repo}/releases/tags/{tag}")]
+          else:
+              all_rel = fetch_json(f"https://api.github.com/repos/{repo}/releases?per_page=10")
+              releases = sorted(
+                  (r for r in all_rel if not r.get("draft")),
+                  key=lambda r: bool(r.get("prerelease")),
+              )
+
+          chosen = None
+          chosen_tag = None
+          for rel in releases:
+              assets = rel.get("assets") or []
+              exact = [a for a in assets if a["name"].startswith("00_NoMount-Module") and a["name"].endswith(".zip")]
+              if not exact:
+                  exact = [
+                      a for a in assets
+                      if a["name"].lower().endswith(".zip")
+                      and "nomount" in a["name"].lower()
+                      and "module" in a["name"].lower()
+                      and "lkm" not in a["name"].lower()
+                  ]
+              if exact:
+                  chosen = exact[0]
+                  chosen_tag = rel.get("tag_name", "unknown")
+                  break
+
+          if not chosen:
+              print("No matching NoMount-Suite module ZIP found in upstream releases.", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"{chosen['name']}\t{chosen['browser_download_url']}\t{chosen_tag}")
+          PY
+          )"
+          IFS=$'\t' read -r asset_name download_url asset_tag <<< "$meta"
+          asset_name="$(basename "$asset_name")"
+          echo "[+] Downloading ${asset_name} (${asset_tag})..."
+          curl -fL --retry 3 --retry-delay 3 "$download_url" -o "upstream_dl/${asset_name}"
+          if [[ ! -s "upstream_dl/${asset_name}" ]]; then
+            echo "[ERROR] Downloaded zip is empty: upstream_dl/${asset_name}" >&2
+            exit 1
+          fi
+          {
+            echo "UPSTREAM_TAG=${asset_tag}"
+            echo "UPSTREAM_ZIP_NAME=${asset_name}"
+            echo "UPSTREAM_ZIP=${PWD}/upstream_dl/${asset_name}"
+          } >> "$GITHUB_ENV"
+
+      - name: Compile nm and repack NoMount-Suite ZIP
+        run: |
+          mkdir -p out_dist
+          chmod +x scripts/repack_nomount_module.sh
+          REPACKED_ZIP_NAME="$(
+            NOMOUNT_NL_PROTO="$NOMOUNT_NL_PROTO" \
+            INPUT_ZIP="$UPSTREAM_ZIP" \
+            OUTPUT_DIR="${PWD}/out_dist" \
+            NOMOUNT_TAG="$UPSTREAM_TAG" \
+            bash scripts/repack_nomount_module.sh
+          )"
+          if [[ -z "$REPACKED_ZIP_NAME" || ! -s "out_dist/${REPACKED_ZIP_NAME}" ]]; then
+            echo "[ERROR] Repack output missing in out_dist/" >&2
+            exit 1
+          fi
+          (
+            cd out_dist
+            sha256sum "$REPACKED_ZIP_NAME" > SHA256SUMS.txt
+          )
+          cat > out_dist/RELEASE_NOTES.md <<EOF
+          # NoMount-Suite Custom Netlink Proto Repack
+
+          - **Upstream Release**: \`Bouteillepleine/NoMount-Suite\` @ \`${UPSTREAM_TAG}\`
+          - **Original Asset**: \`${UPSTREAM_ZIP_NAME}\`
+          - **Repacked Asset**: \`${REPACKED_ZIP_NAME}\`
+          - **Netlink Protocol**: \`${NOMOUNT_NL_PROTO}\` (\`bin/arm64-v8a/nm\` compiled with \`-DNOMOUNT_NL_PROTO=${NOMOUNT_NL_PROTO}\`)
+          - **module.prop**: Stripped \`updateJson=\` to prevent accidental in-app overwrite with proto 29
+
+          ## SHA256 Checksum
+          \`\`\`
+          $(cat out_dist/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+          cat out_dist/RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
+          echo "REPACKED_ZIP_NAME=${REPACKED_ZIP_NAME}" >> "$GITHUB_ENV"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nomount-module-${{ env.UPSTREAM_TAG }}-proto${{ inputs.nomount_nl_proto }}
+          path: out_dist/
+          retention-days: 14
+
+      - name: Create GitHub Release
+        if: inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nomount-module-${{ env.UPSTREAM_TAG }}-proto${{ inputs.nomount_nl_proto }}-r${{ github.run_number }}
+          name: "NoMount-Suite ${{ env.UPSTREAM_TAG }} (Netlink proto ${{ inputs.nomount_nl_proto }}) #${{ github.run_number }}"
+          body_path: out_dist/RELEASE_NOTES.md
+          files: |
+            out_dist/*.zip
+            out_dist/SHA256SUMS.txt

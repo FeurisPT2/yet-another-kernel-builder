@@ -571,48 +571,23 @@ if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
         echo "[ERROR] Downloaded NoMount-Suite ZIP missing at ${DIST_DIR}/${nm_zip_name}" >&2
         exit 1
       fi
-      if [[ ! -f "${WORKDIR}/NoMount-Suite/userspace/src/nm.c" ]]; then
-        rm -rf "${WORKDIR}/NoMount-Suite"
-        git clone --depth=1 https://github.com/Bouteillepleine/NoMount-Suite.git "${WORKDIR}/NoMount-Suite"
-      fi
-      NM_BIN="${PKG_DIR}/nm-arm64-proto${NOMOUNT_NL_PROTO}"
-      aarch64-linux-gnu-gcc -Os -static -nostdlib -ffreestanding \
-        -fno-stack-protector -fno-asynchronous-unwind-tables \
-        -Wl,--entry=_start \
-        -DNOMOUNT_NL_PROTO="${NOMOUNT_NL_PROTO}" \
-        "${WORKDIR}/NoMount-Suite/userspace/src/nm.c" \
-        -o "$NM_BIN"
-      chmod 0755 "$NM_BIN"
-      if [[ ! -s "$NM_BIN" ]] || ! head -c 4 "$NM_BIN" | grep -q 'ELF'; then
-        echo "[ERROR] Compiled NoMount nm binary is invalid at ${NM_BIN}" >&2
+      nm_tag="$(printf '%s' "$nomount_info" | sed -nE 's/^.*@ ([^)]+)\)$/\1/p')"
+      SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+      nm_custom_zip="$(
+        NOMOUNT_NL_PROTO="$NOMOUNT_NL_PROTO" \
+        INPUT_ZIP="${DIST_DIR}/${nm_zip_name}" \
+        OUTPUT_DIR="$DIST_DIR" \
+        NOMOUNT_SRC_DIR="${WORKDIR}/NoMount-Suite" \
+        NOMOUNT_TAG="$nm_tag" \
+        WORK_DIR="${PKG_DIR}/nomount_repack_work" \
+        bash "${SCRIPT_DIR}/repack_nomount_module.sh"
+      )"
+      if [[ -z "$nm_custom_zip" || ! -s "${DIST_DIR}/${nm_custom_zip}" ]]; then
+        echo "[ERROR] repack_nomount_module.sh did not produce output ZIP" >&2
         exit 1
       fi
-      NM_REPACK="${PKG_DIR}/nomount_repack"
-      rm -rf "$NM_REPACK"
-      mkdir -p "$NM_REPACK"
-      unzip -q "${DIST_DIR}/${nm_zip_name}" -d "$NM_REPACK"
-      if [[ ! -f "${NM_REPACK}/bin/arm64-v8a/nm" ]]; then
-        echo "[ERROR] bin/arm64-v8a/nm not found inside ${nm_zip_name}" >&2
-        exit 1
-      fi
-      cp -f "$NM_BIN" "${NM_REPACK}/bin/arm64-v8a/nm"
-      chmod 0755 "${NM_REPACK}/bin/arm64-v8a/nm"
-      (
-        cd "$NM_REPACK"
-        find . -type f \
-          ! -path './META-INF/*' \
-          ! -name 'nomount.sha256sums' \
-          -print0 | sort -z | xargs -0 sha256sum \
-          | sed 's/^\([0-9a-f]\{64\}\) \*/\1  /' > nomount.sha256sums
-        sha256sum -c nomount.sha256sums >/dev/null
-      )
-      nm_custom_zip="${nm_zip_name%.zip}-proto${NOMOUNT_NL_PROTO}.zip"
-      (
-        cd "$NM_REPACK"
-        zip -r9 "${DIST_DIR}/${nm_custom_zip}" .
-      )
       rm -f "${DIST_DIR}/${nm_zip_name}"
-      NOMOUNT_MODULE_ASSET="${nm_custom_zip} (repacked bin/arm64-v8a/nm for netlink proto ${NOMOUNT_NL_PROTO}; ${nomount_info#*(}"
+      NOMOUNT_MODULE_ASSET="${nm_custom_zip} (repacked bin/arm64-v8a/nm for netlink proto ${NOMOUNT_NL_PROTO}, updateJson stripped; ${nomount_info#*(}"
       echo "[+] Repacked NoMount-Suite module for netlink proto ${NOMOUNT_NL_PROTO}: ${nm_custom_zip}"
     fi
   else
