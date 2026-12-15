@@ -1,5 +1,7 @@
 # GKI Kernel Auto-Builder (Root + SUSFS + WildKernels Stealth)
 
+**Tiếng Việt** | [English](README_EN.md)
+
 Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** theo kiến trúc **WildKernels (`Wild_Kernel_Builder` + `kernel_patches`)**, tối ưu cho thiết bị **Xiaomi / Redmi / POCO (HyperOS / MIUI / Custom ROM có `init_boot`)**, tích hợp đầy đủ các **Root Management** từ [awesome-android-root](https://github.com/awesome-android-root/awesome-android-root) cùng **SUSFS**, **Baseband-guard**, **Stealth Anti-Detection** và **AnyKernel3 / `boot.img`**.
 
 ---
