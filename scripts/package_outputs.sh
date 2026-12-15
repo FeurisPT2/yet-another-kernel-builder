@@ -158,8 +158,9 @@ elif [[ "$EFF_KPM" == "true" ]]; then
   KP_PATCH_COMMIT="$(git -C "$KP_SRC_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
   echo "[+] SukiSU_KernelPatch_patch commit: ${KP_PATCH_COMMIT}"
 
-  # Ubuntu cross-gcc enables -fstack-protector-strong by default; kpimg is -nostdlib
-  sed -i '/^CFLAGS += -Wall/a CFLAGS += -fno-stack-protector' "${KP_SRC_DIR}/kernel/Makefile"
+  # Ubuntu cross-gcc defaults (stack-protector, PIE, branch-protection) differ from the
+  # bare-metal aarch64-none-elf toolchain upstream uses; kpimg is -nostdlib -no-pie.
+  sed -i '/^CFLAGS += -Wall/a CFLAGS += -fno-stack-protector -fno-stack-clash-protection -fno-pie -fno-pic -mbranch-protection=none' "${KP_SRC_DIR}/kernel/Makefile"
   make -C "${KP_SRC_DIR}/kernel" -j"$(nproc)" ANDROID=1 TARGET_COMPILE=aarch64-linux-gnu- kpimg
   cmake -S "${KP_SRC_DIR}/tools" -B "${KP_SRC_DIR}/tools/build"
   cmake --build "${KP_SRC_DIR}/tools/build" -j"$(nproc)"
