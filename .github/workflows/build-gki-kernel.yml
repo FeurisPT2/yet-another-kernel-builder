@@ -93,6 +93,11 @@ on:
         required: false
         default: true
         type: boolean
+      nomount_nl_proto:
+        description: "NoMount-Suite Netlink protocol (default 29; use 27 for Xiaomi/Goodix FP devices like Redmi K60 Ultra)"
+        required: false
+        default: "29"
+        type: string
       enable_stealth_patches:
         description: "[custom] Apply WildKernels anti-detection patches (fake_config, adb/jdwp, unicode, 69_hide)"
         required: false
@@ -180,6 +185,7 @@ jobs:
       FEATURE_PRESET: ${{ inputs.feature_preset }}
       SUSFS_COMMIT_OVERRIDE: ${{ inputs.susfs_commit_override }}
       EXTRA_PACKS: ${{ inputs.extra_packs }}
+      NOMOUNT_NL_PROTO: ${{ inputs.nomount_nl_proto }}
       LTO_MODE: ${{ inputs.lto_mode }}
       KERNEL_SUFFIX: ${{ inputs.kernel_suffix }}
       KPATCH_SUPERKEY: ${{ inputs.kpatch_superkey }}
@@ -198,6 +204,11 @@ jobs:
           fi
           if [[ -n "${KERNEL_SUFFIX:-}" && ! "$KERNEL_SUFFIX" =~ ^[A-Za-z0-9._+-]*$ ]]; then
             echo "[ERROR] Invalid kernel_suffix '${KERNEL_SUFFIX}'. Allowed characters: A-Za-z0-9._+-" >&2
+            exit 1
+          fi
+          NOMOUNT_NL_PROTO_VAL="${NOMOUNT_NL_PROTO:-29}"
+          if [[ ! "$NOMOUNT_NL_PROTO_VAL" =~ ^[0-9]+$ ]] || (( NOMOUNT_NL_PROTO_VAL < 1 || NOMOUNT_NL_PROTO_VAL > 31 )); then
+            echo "[ERROR] Invalid nomount_nl_proto '${NOMOUNT_NL_PROTO_VAL}'. Must be an integer between 1 and 31 (default 29; use 27 for Xiaomi/Goodix)." >&2
             exit 1
           fi
 

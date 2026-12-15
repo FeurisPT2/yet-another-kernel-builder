@@ -12,6 +12,7 @@ ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_KPM="${ENABLE_KPM:-false}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
+NOMOUNT_NL_PROTO="${NOMOUNT_NL_PROTO:-29}"
 ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
@@ -116,7 +117,13 @@ ARTIFACT_PREFIX="${ARTIFACT_TAG_PREFIX}-${GKI_VERSION}-${KERNEL_RELEASE}-${ROOT_
 [[ "$EFF_KPM" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KPM"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-KP"
 [[ "$EFF_BBG" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-BBG"
-[[ "$EFF_NOMOUNT" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NM"
+if [[ "$EFF_NOMOUNT" == "true" ]]; then
+  if [[ "$NOMOUNT_NL_PROTO" != "29" ]]; then
+    ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NMp${NOMOUNT_NL_PROTO}"
+  else
+    ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NM"
+  fi
+fi
 [[ "$ENABLE_STEALTH_PATCHES" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-STEALTH"
 [[ "$EFF_LZ4KD" == "true" ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-LZ4KD"
 [[ "$EXTRA_PACKS" == *"net"* ]] && ARTIFACT_PREFIX="${ARTIFACT_PREFIX}-NET"
@@ -223,7 +230,13 @@ KERNEL_STR="${ARTIFACT_TAG_PREFIX} ${KERNEL_RELEASE} (${ROOT_IMPL}"
 [[ "$EFF_KPM" == "true" ]] && KERNEL_STR="${KERNEL_STR}+KPM"
 [[ "$ROOT_IMPL" == "apatch-kernelpatch" ]] && KERNEL_STR="${KERNEL_STR}+KP"
 [[ "$EFF_BBG" == "true" ]] && KERNEL_STR="${KERNEL_STR}+BBG"
-[[ "$EFF_NOMOUNT" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NM"
+if [[ "$EFF_NOMOUNT" == "true" ]]; then
+  if [[ "$NOMOUNT_NL_PROTO" != "29" ]]; then
+    KERNEL_STR="${KERNEL_STR}+NMp${NOMOUNT_NL_PROTO}"
+  else
+    KERNEL_STR="${KERNEL_STR}+NM"
+  fi
+fi
 [[ "$EXTRA_PACKS" == *"net"* ]] && KERNEL_STR="${KERNEL_STR}+NET"
 [[ "$EFF_NTSYNC" == "true" ]] && KERNEL_STR="${KERNEL_STR}+NTSYNC"
 [[ "$EFF_DROIDSPACES" == "true" ]] && KERNEL_STR="${KERNEL_STR}+DS"
@@ -552,6 +565,56 @@ PY
 if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
   if nomount_info="$(fetch_github_release_asset "Bouteillepleine/NoMount-Suite" "nomount" "$DIST_DIR")"; then
     NOMOUNT_MODULE_ASSET="$nomount_info"
+    if [[ "$EFF_NOMOUNT" == "true" && "$NOMOUNT_NL_PROTO" != "29" ]]; then
+      nm_zip_name="${nomount_info%% (*}"
+      if [[ ! -s "${DIST_DIR}/${nm_zip_name}" ]]; then
+        echo "[ERROR] Downloaded NoMount-Suite ZIP missing at ${DIST_DIR}/${nm_zip_name}" >&2
+        exit 1
+      fi
+      if [[ ! -f "${WORKDIR}/NoMount-Suite/userspace/src/nm.c" ]]; then
+        rm -rf "${WORKDIR}/NoMount-Suite"
+        git clone --depth=1 https://github.com/Bouteillepleine/NoMount-Suite.git "${WORKDIR}/NoMount-Suite"
+      fi
+      NM_BIN="${PKG_DIR}/nm-arm64-proto${NOMOUNT_NL_PROTO}"
+      aarch64-linux-gnu-gcc -Os -static -nostdlib -ffreestanding \
+        -fno-stack-protector -fno-asynchronous-unwind-tables \
+        -Wl,--entry=_start \
+        -DNOMOUNT_NL_PROTO="${NOMOUNT_NL_PROTO}" \
+        "${WORKDIR}/NoMount-Suite/userspace/src/nm.c" \
+        -o "$NM_BIN"
+      chmod 0755 "$NM_BIN"
+      if [[ ! -s "$NM_BIN" ]] || ! head -c 4 "$NM_BIN" | grep -q 'ELF'; then
+        echo "[ERROR] Compiled NoMount nm binary is invalid at ${NM_BIN}" >&2
+        exit 1
+      fi
+      NM_REPACK="${PKG_DIR}/nomount_repack"
+      rm -rf "$NM_REPACK"
+      mkdir -p "$NM_REPACK"
+      unzip -q "${DIST_DIR}/${nm_zip_name}" -d "$NM_REPACK"
+      if [[ ! -f "${NM_REPACK}/bin/arm64-v8a/nm" ]]; then
+        echo "[ERROR] bin/arm64-v8a/nm not found inside ${nm_zip_name}" >&2
+        exit 1
+      fi
+      cp -f "$NM_BIN" "${NM_REPACK}/bin/arm64-v8a/nm"
+      chmod 0755 "${NM_REPACK}/bin/arm64-v8a/nm"
+      (
+        cd "$NM_REPACK"
+        find . -type f \
+          ! -path './META-INF/*' \
+          ! -name 'nomount.sha256sums' \
+          -print0 | sort -z | xargs -0 sha256sum \
+          | sed 's/^\([0-9a-f]\{64\}\) \*/\1  /' > nomount.sha256sums
+        sha256sum -c nomount.sha256sums >/dev/null
+      )
+      nm_custom_zip="${nm_zip_name%.zip}-proto${NOMOUNT_NL_PROTO}.zip"
+      (
+        cd "$NM_REPACK"
+        zip -r9 "${DIST_DIR}/${nm_custom_zip}" .
+      )
+      rm -f "${DIST_DIR}/${nm_zip_name}"
+      NOMOUNT_MODULE_ASSET="${nm_custom_zip} (repacked bin/arm64-v8a/nm for netlink proto ${NOMOUNT_NL_PROTO}; ${nomount_info#*(}"
+      echo "[+] Repacked NoMount-Suite module for netlink proto ${NOMOUNT_NL_PROTO}: ${nm_custom_zip}"
+    fi
   else
     echo "[WARN] Could not fetch NoMount-Suite module ZIP from upstream releases; continuing."
     NOMOUNT_MODULE_ASSET="unavailable (fetch skipped)"
@@ -699,6 +762,11 @@ report_builder_options() {
   done
 }
 
+NOMOUNT_REPORT="\`${EFF_NOMOUNT}\`"
+if [[ "$EFF_NOMOUNT" == "true" ]]; then
+  NOMOUNT_REPORT="\`${EFF_NOMOUNT}\` (netlink proto: \`${NOMOUNT_NL_PROTO}\`)"
+fi
+
 cat > "${DIST_DIR}/BUILD_INFO.md" <<EOF
 # Kernel Build Report
 
@@ -712,7 +780,7 @@ ${STOCK_DETECT_LINE}
 - **SUSFS**: \`${EFF_SUSFS}\`
 - **KPM (patch_linux)**: \`${EFF_KPM}\`
 - **Baseband-guard**: \`${EFF_BBG}\`
-- **NoMount-Suite (CONFIG_NOMOUNT)**: \`${EFF_NOMOUNT}\`
+- **NoMount-Suite (CONFIG_NOMOUNT)**: ${NOMOUNT_REPORT}
 - **Stealth Patches (WildKernels)**: \`${ENABLE_STEALTH_PATCHES}\`
 - **ZRAM / LZ4KD**: \`${EFF_LZ4KD}\`
 - **TCP BBR**: \`${EFF_BBR}\`

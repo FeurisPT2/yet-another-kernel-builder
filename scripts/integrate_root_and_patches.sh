@@ -10,6 +10,7 @@ ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 SUSFS_COMMIT_OVERRIDE="${SUSFS_COMMIT_OVERRIDE:-}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
+NOMOUNT_NL_PROTO="${NOMOUNT_NL_PROTO:-29}"
 ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 EXTRA_PACKS="${EXTRA_PACKS:-none}"
@@ -512,6 +513,21 @@ setup_nomount() {
   echo "[+] Copying NoMount Prism engine sources (nomount.c / nomount.h) to fs/..."
   cp -f "${WORKDIR}/NoMount-Suite/hookless/src/nomount.c" "${KERNEL_DIR}/fs/nomount.c"
   cp -f "${WORKDIR}/NoMount-Suite/hookless/src/nomount.h" "${KERNEL_DIR}/fs/nomount.h"
+
+  NOMOUNT_NL_PROTO="${NOMOUNT_NL_PROTO:-29}"
+  if [[ ! "$NOMOUNT_NL_PROTO" =~ ^[0-9]+$ ]] || (( NOMOUNT_NL_PROTO < 1 || NOMOUNT_NL_PROTO > 31 )); then
+    echo "[ERROR] Invalid NOMOUNT_NL_PROTO '${NOMOUNT_NL_PROTO}'. Must be an integer between 1 and 31." >&2
+    exit 1
+  fi
+  if [[ "$NOMOUNT_NL_PROTO" != "29" ]]; then
+    sed -i -E "s/^#define NOMOUNT_NL_PROTO[[:space:]]+29$/#define NOMOUNT_NL_PROTO ${NOMOUNT_NL_PROTO}/" "${KERNEL_DIR}/fs/nomount.h"
+    if ! grep -qxE "#define NOMOUNT_NL_PROTO ${NOMOUNT_NL_PROTO}" "${KERNEL_DIR}/fs/nomount.h"; then
+      echo "[ERROR] Failed to patch NOMOUNT_NL_PROTO=${NOMOUNT_NL_PROTO} in ${KERNEL_DIR}/fs/nomount.h" >&2
+      exit 1
+    fi
+    echo "[+] Patched fs/nomount.h: NOMOUNT_NL_PROTO=${NOMOUNT_NL_PROTO}"
+  fi
+  record_version "NOMOUNT_NL_PROTO" "$NOMOUNT_NL_PROTO"
 }
 
 setup_ntsync() {
