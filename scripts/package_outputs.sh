@@ -573,6 +573,10 @@ if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
         exit 1
       fi
       nm_tag="$(printf '%s' "$nomount_info" | sed -nE 's/^.*@ ([^)]+)\)$/\1/p')"
+      nm_update_json_url=""
+      if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
+        nm_update_json_url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/updates/nomount-proto${NOMOUNT_NL_PROTO}.json"
+      fi
       SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
       nm_custom_zip="$(
         NOMOUNT_NL_PROTO="$NOMOUNT_NL_PROTO" \
@@ -580,6 +584,7 @@ if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
         OUTPUT_DIR="$DIST_DIR" \
         NOMOUNT_SRC_DIR="${WORKDIR}/NoMount-Suite" \
         NOMOUNT_TAG="$nm_tag" \
+        NOMOUNT_UPDATE_JSON_URL="$nm_update_json_url" \
         WORK_DIR="${PKG_DIR}/nomount_repack_work" \
         bash "${SCRIPT_DIR}/repack_nomount_module.sh"
       )"
@@ -588,7 +593,11 @@ if [[ "$ENABLE_NOMOUNT" == "true" ]]; then
         exit 1
       fi
       rm -f "${DIST_DIR}/${nm_zip_name}"
-      NOMOUNT_MODULE_ASSET="${nm_custom_zip} (repacked bin/arm64-v8a/nm for netlink proto ${NOMOUNT_NL_PROTO}, updateJson stripped; ${nomount_info#*(}"
+      if [[ -n "$nm_update_json_url" ]]; then
+        NOMOUNT_MODULE_ASSET="${nm_custom_zip} (repacked bin/arm64-v8a/nm for netlink proto ${NOMOUNT_NL_PROTO}, updateJson -> updates/nomount-proto${NOMOUNT_NL_PROTO}.json; ${nomount_info#*(}"
+      else
+        NOMOUNT_MODULE_ASSET="${nm_custom_zip} (repacked bin/arm64-v8a/nm for netlink proto ${NOMOUNT_NL_PROTO}, updateJson stripped; ${nomount_info#*(}"
+      fi
       echo "[+] Repacked NoMount-Suite module for netlink proto ${NOMOUNT_NL_PROTO}: ${nm_custom_zip}"
     fi
   else

@@ -101,7 +101,7 @@ File: `.github/workflows/build-custom-source.yml`
 
 ### 3) Repack NoMount-Suite Module (Custom Netlink Proto)
 File: `.github/workflows/repack-nomount-proto.yml`
-- Fast (~30s) repack workflow producing **`00_NoMount-Module-vX.Y.Z-proto<N>.zip`** from the latest `Bouteillepleine/NoMount-Suite` release (currently `v1.4.1`) for devices using a custom Netlink protocol (e.g., Redmi K60 Ultra `nomount_nl_proto=27`). Recompiles `bin/arm64-v8a/nm`, regenerates `nomount.sha256sums`, and strips `updateJson=` from `module.prop`.
+- Fast (~30s) repack workflow producing **`00_NoMount-Module-vX.Y.Z-proto<N>.zip`** from the latest `Bouteillepleine/NoMount-Suite` release (currently `v1.4.1`) for devices using a custom Netlink protocol (e.g., Redmi K60 Ultra `nomount_nl_proto=27`). Recompiles `bin/arm64-v8a/nm`, regenerates `nomount.sha256sums`, and points `updateJson=` in `module.prop` to this repo's own `updates` branch (`https://raw.githubusercontent.com/<owner>/<repo>/updates/nomount-proto<N>.json`) so Manager updates safely to our `proto<N>` builds instead of reverting to upstream proto 29.
 
 ### 4) Clear GitHub Actions Cache
 File: `.github/workflows/clear-cache.yml`

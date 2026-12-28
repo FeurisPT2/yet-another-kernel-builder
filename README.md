@@ -101,7 +101,7 @@ File: `.github/workflows/build-custom-source.yml`
 
 ### 3) Repack NoMount-Suite Module (Custom Netlink Proto)
 File: `.github/workflows/repack-nomount-proto.yml`
-- Đóng gói nhanh (~30 giây) module **`00_NoMount-Module-vX.Y.Z-proto<N>.zip`** từ bản phát hành mới nhất của `Bouteillepleine/NoMount-Suite` (hiện tại `v1.4.1`) cho các máy phải đổi cổng Netlink (ví dụ Redmi K60 Ultra dùng `nomount_nl_proto=27`). Tự biên dịch lại `bin/arm64-v8a/nm`, cập nhật `nomount.sha256sums` và xóa dòng `updateJson=` trong `module.prop`.
+- Đóng gói nhanh (~30 giây) module **`00_NoMount-Module-vX.Y.Z-proto<N>.zip`** từ bản phát hành mới nhất của `Bouteillepleine/NoMount-Suite` (hiện tại `v1.4.1`) cho các máy phải đổi cổng Netlink (ví dụ Redmi K60 Ultra dùng `nomount_nl_proto=27`). Tự biên dịch lại `bin/arm64-v8a/nm`, cập nhật `nomount.sha256sums`, và trỏ `updateJson=` trong `module.prop` về nhánh `updates` của chính repo này (`https://raw.githubusercontent.com/<owner>/<repo>/updates/nomount-proto<N>.json`) để Manager tự kiểm tra/cập nhật bản `proto<N>` mà không bị ghi đè về proto 29.
 
 ### 4) Clear GitHub Actions Cache
 File: `.github/workflows/clear-cache.yml`

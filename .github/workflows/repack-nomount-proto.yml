@@ -124,14 +124,18 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Compile nm and repack NoMount-Suite ZIP
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           mkdir -p out_dist
           chmod +x scripts/repack_nomount_module.sh
+          NM_UPDATE_JSON_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/updates/nomount-proto${NOMOUNT_NL_PROTO}.json"
           REPACKED_ZIP_NAME="$(
             NOMOUNT_NL_PROTO="$NOMOUNT_NL_PROTO" \
             INPUT_ZIP="$UPSTREAM_ZIP" \
             OUTPUT_DIR="${PWD}/out_dist" \
             NOMOUNT_TAG="$UPSTREAM_TAG" \
+            NOMOUNT_UPDATE_JSON_URL="$NM_UPDATE_JSON_URL" \
             bash scripts/repack_nomount_module.sh
           )"
           if [[ -z "$REPACKED_ZIP_NAME" || ! -s "out_dist/${REPACKED_ZIP_NAME}" ]]; then
@@ -149,7 +153,7 @@ jobs:
           - **Original Asset**: \`${UPSTREAM_ZIP_NAME}\`
           - **Repacked Asset**: \`${REPACKED_ZIP_NAME}\`
           - **Netlink Protocol**: \`${NOMOUNT_NL_PROTO}\` (\`bin/arm64-v8a/nm\` compiled with \`-DNOMOUNT_NL_PROTO=${NOMOUNT_NL_PROTO}\`)
-          - **module.prop**: Stripped \`updateJson=\` to prevent accidental in-app overwrite with proto 29
+          - **updateJson**: \`${NM_UPDATE_JSON_URL}\` (points to self-hosted \`updates\` branch feed)
 
           ## SHA256 Checksum
           \`\`\`
@@ -176,3 +180,16 @@ jobs:
           files: |
             out_dist/*.zip
             out_dist/SHA256SUMS.txt
+
+      - name: Publish updateJson to updates branch
+        if: inputs.create_release == true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          NOMOUNT_NL_PROTO: ${{ inputs.nomount_nl_proto }}
+          RELEASE_TAG: nomount-module-${{ env.UPSTREAM_TAG }}-proto${{ inputs.nomount_nl_proto }}-r${{ github.run_number }}
+          REPACKED_ZIP_PATH: out_dist/${{ env.REPACKED_ZIP_NAME }}
+          UPSTREAM_TAG: ${{ env.UPSTREAM_TAG }}
+        run: |
+          chmod +x scripts/publish_nomount_update_json.sh
+          bash scripts/publish_nomount_update_json.sh

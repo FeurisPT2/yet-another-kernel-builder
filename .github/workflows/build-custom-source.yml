@@ -460,6 +460,7 @@ jobs:
       - name: Package AnyKernel3 output
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           CREATE_RELEASE: ${{ inputs.create_release }}
         run: bash scripts/package_outputs.sh
 
@@ -490,3 +491,20 @@ jobs:
             out_dist/*-Image*
             out_dist/SHA256SUMS.txt
             out_dist/BUILD_INFO.md
+
+      - name: Publish NoMount updateJson to updates branch
+        if: inputs.create_release == true && env.ENABLE_NOMOUNT == 'true' && inputs.nomount_nl_proto != '29'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          NOMOUNT_NL_PROTO: ${{ inputs.nomount_nl_proto }}
+          RELEASE_TAG: custom-${{ inputs.gki_series }}-${{ inputs.root_impl }}-${{ github.run_number }}
+        run: |
+          shopt -s nullglob
+          zips=(out_dist/*-proto"${NOMOUNT_NL_PROTO}".zip)
+          if [[ "${#zips[@]}" -gt 0 ]]; then
+            chmod +x scripts/publish_nomount_update_json.sh
+            REPACKED_ZIP_PATH="${zips[0]}" bash scripts/publish_nomount_update_json.sh
+          else
+            echo "[WARN] No repacked NoMount ZIP matching out_dist/*-proto${NOMOUNT_NL_PROTO}.zip; skipping updateJson publish."
+          fi

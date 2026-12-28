@@ -6,6 +6,7 @@ INPUT_ZIP="${INPUT_ZIP:?INPUT_ZIP is required}"
 OUTPUT_DIR="${OUTPUT_DIR:?OUTPUT_DIR is required}"
 NOMOUNT_TAG="${NOMOUNT_TAG:-}"
 WORK_DIR="${WORK_DIR:-}"
+NOMOUNT_UPDATE_JSON_URL="${NOMOUNT_UPDATE_JSON_URL:-}"
 
 if [[ ! "$NOMOUNT_NL_PROTO" =~ ^[0-9]+$ ]] || (( NOMOUNT_NL_PROTO < 1 || NOMOUNT_NL_PROTO > 31 )); then
   echo "[ERROR] Invalid NOMOUNT_NL_PROTO '${NOMOUNT_NL_PROTO}'. Must be an integer between 1 and 31." >&2
@@ -84,10 +85,21 @@ chmod 0755 "${REPACK_DIR}/bin/arm64-v8a/nm"
 
 if [[ "$NOMOUNT_NL_PROTO" != "29" && -f "${REPACK_DIR}/module.prop" ]]; then
   sed -i '/^updateJson=/d' "${REPACK_DIR}/module.prop"
+  if [[ -n "$NOMOUNT_UPDATE_JSON_URL" ]]; then
+    # Ensure trailing newline before appending updateJson=
+    if [[ -s "${REPACK_DIR}/module.prop" && "$(tail -c1 "${REPACK_DIR}/module.prop" | wc -l)" -eq 0 ]]; then
+      printf '\n' >> "${REPACK_DIR}/module.prop"
+    fi
+    printf 'updateJson=%s\n' "$NOMOUNT_UPDATE_JSON_URL" >> "${REPACK_DIR}/module.prop"
+  fi
   if ! grep -q "Netlink proto ${NOMOUNT_NL_PROTO}" "${REPACK_DIR}/module.prop"; then
     sed -i -E "s|^(description=.*)|\1 [Netlink proto ${NOMOUNT_NL_PROTO}]|" "${REPACK_DIR}/module.prop"
   fi
-  echo "[+] Stripped updateJson= and tagged module.prop for Netlink proto ${NOMOUNT_NL_PROTO}" >&2
+  if [[ -n "$NOMOUNT_UPDATE_JSON_URL" ]]; then
+    echo "[+] Set updateJson=${NOMOUNT_UPDATE_JSON_URL} and tagged module.prop for Netlink proto ${NOMOUNT_NL_PROTO}" >&2
+  else
+    echo "[+] Stripped updateJson= and tagged module.prop for Netlink proto ${NOMOUNT_NL_PROTO}" >&2
+  fi
 fi
 
 (
