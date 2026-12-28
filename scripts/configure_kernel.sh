@@ -10,6 +10,7 @@ ENABLE_SUSFS="${ENABLE_SUSFS:-true}"
 ENABLE_KPM="${ENABLE_KPM:-true}"
 ENABLE_BBG="${ENABLE_BBG:-true}"
 ENABLE_NOMOUNT="${ENABLE_NOMOUNT:-false}"
+ENABLE_STEALTH_PATCHES="${ENABLE_STEALTH_PATCHES:-true}"
 ENABLE_LZ4KD="${ENABLE_LZ4KD:-false}"
 ENABLE_BBR="${ENABLE_BBR:-true}"
 EXTRA_PACKS="${EXTRA_PACKS:-none}"
@@ -77,6 +78,17 @@ if [[ "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
     fi
     echo "[+] Enabled SukiSU-Nova builtin-new feature options."
   fi
+
+  if [[ "$ROOT_IMPL" == "kazesu" && "$ENABLE_STEALTH_PATCHES" == "true" && -f "${KERNEL_DIR}/drivers/kernelsu/Kconfig" ]]; then
+    KSU_KCFG="${KERNEL_DIR}/drivers/kernelsu/Kconfig"
+    for ksu_sym in CONFIG_KSU_STEALTH CONFIG_KSU_KPROBES_HIDE; do
+      sym_name="${ksu_sym#CONFIG_}"
+      if grep -q "config ${sym_name}" "$KSU_KCFG"; then
+        "$CFG_TOOL" --file "$DEFCONFIG" --enable "$ksu_sym"
+      fi
+    done
+    echo "[+] Enabled KazeSU stealth feature options."
+  fi
 fi
 
 if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "apatch-kernelpatch" ]]; then
@@ -94,13 +106,28 @@ if [[ "$ENABLE_SUSFS" == "true" && "$ROOT_IMPL" != "none" && "$ROOT_IMPL" != "ap
     --enable CONFIG_KSU_SUSFS_SUS_MAP \
     --enable CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
 
-  if [[ "$ROOT_IMPL" == "kernelsu-next" ]]; then
-    "$CFG_TOOL" --file "$DEFCONFIG" \
-      --enable CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
-      --enable CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
-      --enable CONFIG_KSU_SUSFS_TRY_UMOUNT \
-      --enable CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT \
-      --disable CONFIG_KSU_SUSFS_SUS_SU
+  if [[ "$ROOT_IMPL" == "finasu" && -f "${KERNEL_DIR}/drivers/kernelsu/Kconfig" ]]; then
+    if grep -q 'config KSU_HOOK_SUSFS_INLINE' "${KERNEL_DIR}/drivers/kernelsu/Kconfig"; then
+      "$CFG_TOOL" --file "$DEFCONFIG" --enable CONFIG_KSU_HOOK_SUSFS_INLINE
+      echo "[+] Enabled FinaSU SUSFS inline hook backend."
+    fi
+  fi
+
+  if [[ "$ROOT_IMPL" == "kernelsu-next" && -f "${KERNEL_DIR}/drivers/kernelsu/Kconfig" ]]; then
+    KSU_KCFG="${KERNEL_DIR}/drivers/kernelsu/Kconfig"
+    for sym in \
+      CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
+      CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
+      CONFIG_KSU_SUSFS_TRY_UMOUNT \
+      CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT; do
+      sym_name="${sym#CONFIG_}"
+      if grep -q "config ${sym_name}" "$KSU_KCFG"; then
+        "$CFG_TOOL" --file "$DEFCONFIG" --enable "$sym"
+      fi
+    done
+    if grep -q 'config KSU_SUSFS_SUS_SU' "$KSU_KCFG"; then
+      "$CFG_TOOL" --file "$DEFCONFIG" --disable CONFIG_KSU_SUSFS_SUS_SU
+    fi
   fi
 fi
 
@@ -261,7 +288,7 @@ esac
 
 KMI_GEN=""
 AOSP_BRANCH=""
-for kmi_cfg in "${KERNEL_DIR}/build.config.constants" "${KERNEL_DIR}/build.config.common"; do
+for kmi_cfg in "${KERNEL_DIR}/bazel/constants.scl" "${KERNEL_DIR}/build.config.constants" "${KERNEL_DIR}/build.config.common"; do
   if [[ -f "$kmi_cfg" ]]; then
     [[ -z "$KMI_GEN" ]] && KMI_GEN="$(grep -E '^KMI_GENERATION=' "$kmi_cfg" | head -n1 | cut -d= -f2 | tr -d "[:space:]\"'" || true)"
     [[ -z "$AOSP_BRANCH" ]] && AOSP_BRANCH="$(grep -E '^BRANCH=' "$kmi_cfg" | head -n1 | cut -d= -f2 | tr -d "[:space:]\"'" || true)"

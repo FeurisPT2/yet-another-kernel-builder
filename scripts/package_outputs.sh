@@ -338,6 +338,7 @@ case "$GKI_VERSION" in
   android14-*) OS_VERSION="14.0.0" ;;
   android15-*) OS_VERSION="15.0.0" ;;
   android16-*) OS_VERSION="16.0.0" ;;
+  android17-*) OS_VERSION="17.0.0" ;;
   *)           OS_VERSION="14.0.0" ;;
 esac
 OS_PATCH_LEVEL="$(date -u +%Y-%m)"
@@ -606,6 +607,8 @@ if [[ "$ROOT_IMPL" != "none" ]]; then
     kazesu) MANAGER_REPO="KazeSU/KazeSU" ;;
     kowsu) MANAGER_REPO="KOWX712/KernelSU" ;;
     rksu) MANAGER_REPO="rksuorg/KernelSU" ;;
+    rexxsu) MANAGER_REPO="RexxSU/KernelSU" ;;
+    samsung-ksu) MANAGER_REPO="diabl0w/KernelSU" ;;
     xeckernel) MANAGER_REPO="byBOOK10086/XECKernelPro" ;;
     yukisu) MANAGER_REPO="Rouyashiki/YukiSU" ;;
     sakisu) MANAGER_REPO="XingChenRS/SakiSU" ;;

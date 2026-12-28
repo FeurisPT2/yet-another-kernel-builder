@@ -158,4 +158,4 @@ Tài liệu này lưu lại toàn bộ cấu hình chuẩn, các lỗi đặc th
 | `c00182a` | Tự động tắt `CONFIG_ARM64_BTI_KERNEL` khi bật KPM / KernelPatch | `scripts/configure_kernel.sh` |
 | `1d2f24b` | Bọc kiểm tra `NULL` cho `69_hide_stuff.patch` trong `task_mmu.c` và `base.c` (fix panic `zygote64`) | `scripts/integrate_root_and_patches.sh` |
 | `e8137be` | Thêm `nomount_nl_proto` (cổng `27` cho K60 Ultra) + tự động repack `bin/arm64-v8a/nm` | `.github/workflows/*.yml`, `scripts/integrate_root_and_patches.sh`, `scripts/package_outputs.sh` |
-| *(repack-nomount)* | Thêm workflow `repack-nomount-proto.yml` (~30s) & script `repack_nomount_module.sh` xóa `updateJson=` cho bản `proto != 29` | `.github/workflows/repack-nomount-proto.yml`, `scripts/repack_nomount_module.sh`, `scripts/package_outputs.sh` |
+| `36a7036` | Thêm workflow `repack-nomount-proto.yml` (~30s) & script `repack_nomount_module.sh` xóa `updateJson=` cho bản `proto != 29` (hỗ trợ cả `NoMount-Suite v1.4.1`) | `.github/workflows/repack-nomount-proto.yml`, `scripts/repack_nomount_module.sh`, `scripts/package_outputs.sh` |

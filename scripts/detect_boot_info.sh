@@ -119,7 +119,7 @@ echo "[+] Detected os_patch_level: ${DETECTED_OS_PATCH_LEVEL:-unknown}"
 
 if [[ "$GKI_VERSION" == "auto" ]]; then
   case "${DETECTED_GKI_VERSION:-}" in
-    android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12)
+    android12-5.10|android13-5.10|android13-5.15|android14-5.15|android14-6.1|android15-6.6|android16-6.12|android17-6.18)
       RESOLVED_GKI_VERSION="$DETECTED_GKI_VERSION"
       ;;
     *)

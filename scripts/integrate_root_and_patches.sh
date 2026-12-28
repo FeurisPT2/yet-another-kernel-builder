@@ -39,6 +39,7 @@ resolve_kver() {
     android14-6.1)                 echo "6.1" ;;
     android15-6.6)                 echo "6.6" ;;
     android16-6.12)                echo "6.12" ;;
+    android17-6.18)                echo "6.18" ;;
     *)
       echo "[ERROR] Unsupported GKI_VERSION: $GKI_VERSION" >&2
       return 1
@@ -139,7 +140,7 @@ setup_root_impl() {
     kernelsu-next)
       if [[ "$ENABLE_SUSFS" == "true" ]]; then
         ROOT_REPO="https://github.com/pershoot/KernelSU-Next.git"
-        ROOT_BRANCH="next-susfs"
+        ROOT_BRANCH="dev-susfs"
         NATIVE_SUSFS="true"
       else
         ROOT_REPO="https://github.com/KernelSU-Next/KernelSU-Next.git"
@@ -177,9 +178,19 @@ setup_root_impl() {
         NATIVE_SUSFS="false"
       fi
       ;;
+    rexxsu)
+      ROOT_REPO="https://github.com/RexxSU/KernelSU.git"
+      ROOT_BRANCH="rebase"
+      NATIVE_SUSFS="false"
+      ;;
+    samsung-ksu)
+      ROOT_REPO="https://github.com/diabl0w/KernelSU.git"
+      ROOT_BRANCH="main"
+      NATIVE_SUSFS="false"
+      ;;
     xeckernel)
       ROOT_REPO="https://github.com/byBOOK10086/XECKernelPro.git"
-      ROOT_BRANCH="fresh-main"
+      ROOT_BRANCH="main"
       NATIVE_SUSFS="true"
       ;;
     yukisu)
@@ -270,6 +281,11 @@ setup_susfs() {
     susfs_branch="gki-${GKI_VERSION}"
   fi
   rm -rf "${WORKDIR}/susfs4ksu"
+  if ! git ls-remote --exit-code --heads https://gitlab.com/simonpunk/susfs4ksu.git "refs/heads/${susfs_branch}" >/dev/null 2>&1; then
+    echo "[WARN] Upstream susfs4ksu branch '${susfs_branch}' does not exist yet; skipping SUSFS integration."
+    record_version "SUSFS_COMMIT" "unavailable (${susfs_branch})"
+    return 0
+  fi
   echo "[+] Cloning susfs4ksu (branch: ${susfs_branch})..."
   if [[ -n "$SUSFS_COMMIT_OVERRIDE" ]]; then
     git clone -b "$susfs_branch" https://gitlab.com/simonpunk/susfs4ksu.git "${WORKDIR}/susfs4ksu"
@@ -541,6 +557,11 @@ setup_ntsync() {
     return 0
   fi
 
+  if [[ "$GKI_VERSION" == "android17-6.18" ]]; then
+    echo "[+] ${GKI_VERSION} already includes mainline NTSync (drivers/misc/ntsync.c); skipping WildKernels backport patches."
+    return 0
+  fi
+
   ensure_wild_patches_repo
 
   local ntsync_bak=""
@@ -613,6 +634,15 @@ setup_droidspaces() {
   case "$GKI_VERSION" in
     android16-6.12)
       require_apply_patch "DroidSpaces sysvipc kABI (6.12)" "${ds_patches}/kernel-6.12/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch"
+      if [[ -f "${KERNEL_DIR}/ipc/namespace.c" ]] && ! grep -q 'EXPORT_SYMBOL_GPL(put_ipc_ns);' "${KERNEL_DIR}/ipc/namespace.c"; then
+        printf '\nEXPORT_SYMBOL_GPL(put_ipc_ns);\n' >> "${KERNEL_DIR}/ipc/namespace.c"
+      fi
+      if [[ -f "${KERNEL_DIR}/ipc/msgutil.c" ]] && ! grep -q 'EXPORT_SYMBOL_GPL(init_ipc_ns);' "${KERNEL_DIR}/ipc/msgutil.c"; then
+        printf '\nEXPORT_SYMBOL_GPL(init_ipc_ns);\n' >> "${KERNEL_DIR}/ipc/msgutil.c"
+      fi
+      ;;
+    android17-6.18)
+      try_apply_patch "DroidSpaces sysvipc kABI (6.18)" "${ds_patches}/kernel-6.12/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch"
       if [[ -f "${KERNEL_DIR}/ipc/namespace.c" ]] && ! grep -q 'EXPORT_SYMBOL_GPL(put_ipc_ns);' "${KERNEL_DIR}/ipc/namespace.c"; then
         printf '\nEXPORT_SYMBOL_GPL(put_ipc_ns);\n' >> "${KERNEL_DIR}/ipc/namespace.c"
       fi

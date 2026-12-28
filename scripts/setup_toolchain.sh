@@ -22,6 +22,9 @@ resolve_default_clang() {
     android16-6.12)
       echo "clang-r536225|refs/heads/main"
       ;;
+    android17-6.18)
+      echo "clang-r596125|refs/heads/android17-release"
+      ;;
     *)
       echo "[ERROR] Unsupported GKI_VERSION: $GKI_VERSION" >&2
       return 1
@@ -69,6 +72,7 @@ if [[ ! -x "${TOOLCHAIN_DIR}/bin/clang" ]]; then
       downloaded="false"
       for ref in \
         refs/heads/main \
+        refs/heads/android17-release \
         refs/heads/android16-release \
         refs/heads/android15-release \
         refs/heads/android14-release \

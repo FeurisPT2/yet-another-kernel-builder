@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - auto
+          - android17-6.18
           - android16-6.12
           - android15-6.6
           - android14-6.1
@@ -45,6 +46,8 @@ on:
           - kazesu
           - kowsu
           - rksu
+          - rexxsu
+          - samsung-ksu
           - xeckernel
           - yukisu
           - sakisu

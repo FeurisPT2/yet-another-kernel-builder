@@ -58,7 +58,7 @@ fi
 NM_BIN="${WORK_DIR}/nm-arm64-proto${NOMOUNT_NL_PROTO}"
 echo "[+] Compiling freestanding ARM64 nm with NOMOUNT_NL_PROTO=${NOMOUNT_NL_PROTO}..." >&2
 aarch64-linux-gnu-gcc -Os -static -nostdlib -ffreestanding \
-  -fno-stack-protector -fno-asynchronous-unwind-tables \
+  -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident \
   -Wl,--entry=_start \
   -DNOMOUNT_NL_PROTO="${NOMOUNT_NL_PROTO}" \
   "${NOMOUNT_SRC_DIR}/userspace/src/nm.c" \

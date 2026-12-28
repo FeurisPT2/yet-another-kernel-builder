@@ -6,7 +6,7 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 
 ---
 
-## 1. Ma trận 7 dòng GKI hỗ trợ
+## 1. Ma trận 8 dòng GKI hỗ trợ
 
 | `gki_version` | Nhánh AOSP mặc định | AOSP Clang | Nhánh `susfs4ksu` |
 | :--- | :--- | :--- | :--- |
@@ -17,27 +17,30 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 | `android14-6.1` *(mặc định)* | `android14-6.1-lts` | `clang-r487747c` | `gki-android14-6.1` |
 | `android15-6.6` | `android15-6.6-lts` | `clang-r510928` | `gki-android15-6.6` |
 | `android16-6.12` | `android16-6.12-lts` | `clang-r536225` | `gki-android16-6.12` |
+| `android17-6.18` | `android17-6.18-lts` | `clang-r596125` | `gki-android17-6.18` *(tự bật khi upstream phát hành)* |
 
 > Mẹo: Có thể điền `kernel_branch_override` (ví dụ `android14-6.1-2025-12`) để khóa đúng bản vá tháng khớp với KMI trên máy Xiaomi.
 
 ---
 
-## 2. Danh sách 15 Root Management (`awesome-android-root` + `Wild_KSU`)
+## 2. Danh sách 17 Root Management (`awesome-android-root` + `Wild_KSU`)
 
 ### Nhóm KernelSU & Fork (biên dịch trực tiếp vào nhân)
 | Giá trị `root_impl` | Dự án | Nhánh mặc định | SUSFS tích hợp sẵn | Ghi chú |
 | :--- | :--- | :--- | :---: | :--- |
 | `sukisu-nova` *(mặc định)* | `SukiSU-Nova/SukiSU-Nova` | `builtin-new` | Có | Hỗ trợ KPM (`patch_linux`), SUSFS (`INLINE_HOOK`), AVC log spoofing, CPU/vvar spoofing, UTS/version spoofing, module blacklist, hosts redirect, NyaZygisk |
-| `kernelsu-next` | `pershoot/KernelSU-Next` / `KernelSU-Next` | `next-susfs` / `dev` | Có (`next-susfs`) | Nhánh `pershoot/next-susfs` khi bật SUSFS |
+| `kernelsu-next` | `pershoot/KernelSU-Next` / `KernelSU-Next` | `dev-susfs` / `dev` | Có (`dev-susfs`) | Nhánh `pershoot/dev-susfs` (SUSFS v2.x) khi bật SUSFS |
 | `bakasu` | `Baka-SU/BakaSU` | `main` | Có | Tiền thân là ReSukiSU |
-| `finasu` | `LyraVoid/FinaSU` | `master` | Có | Tích hợp FolkZygisk, Folk-Mount |
-| `kazesu` | `KazeSU/KazeSU` | `main` | Vá tự động | Dòng SukiSU, hỗ trợ KPM (`patch_linux`) |
+| `finasu` | `LyraVoid/FinaSU` | `master` | Có | Tích hợp FolkZygisk, Folk-Mount, tự bật `KSU_HOOK_SUSFS_INLINE` |
+| `kazesu` | `KazeSU/KazeSU` | `main` | Vá tự động | Dòng SukiSU, hỗ trợ KPM (`patch_linux`), `KSU_STEALTH` & `KSU_KPROBES_HIDE` |
 | `kowsu` | `KOWX712/KernelSU` | `master` | Vá tự động | Giao diện Manager tùy biến, đa ngôn ngữ |
 | `rksu` | `rksuorg/KernelSU` | `susfs-rksu-master` / `main` | Có (`susfs-rksu-master`) | Hỗ trợ Magic Mount & manual hooks |
-| `xeckernel` | `byBOOK10086/XECKernelPro` | `fresh-main` | Có | Hỗ trợ LKM/per-app profiles/SUSFS |
+| `rexxsu` | `RexxSU/KernelSU` | `rebase` | Vá tự động | Tiếp nối nhánh xxKSU cho kernel non-GKI & GKI (`3.0`–`5.4+` / `arm64-v8a`, `armeabi-v7a`) |
+| `samsung-ksu` | `diabl0w/KernelSU` | `main` | Vá tự động | KernelSU hỗ trợ tương thích Samsung DEFEX / RKP / KDP |
+| `xeckernel` | `byBOOK10086/XECKernelPro` | `main` | Có | Hỗ trợ LKM/per-app profiles/SUSFS |
 | `yukisu` | `Rouyashiki/YukiSU` | `main` | Vá tự động | Nhánh từ SukiSU-Ultra, manager C++ |
 | `sakisu` | `XingChenRS/SakiSU` | `main` | Có | Fork hỗ trợ thêm tinh chỉnh vivo/iQOO & GKI |
-| `wild-ksu` | `WildKernels/Wild_KSU` | `dev` | Vá tự động | Fork KernelSU của WildKernels |
+| `wild-ksu` | `WildKernels/Wild_KSU` | `dev` | Vá tự động | Đã archive trên upstream (giữ để tương thích cũ) |
 | `kernelsu` | `tiann/KernelSU` | `main` | Vá tự động | KernelSU gốc |
 | `mksu` | `5ec1cff/KernelSU` | `main` | Vá tự động | Nhánh nghiên cứu Magic Mount |
 
@@ -67,16 +70,16 @@ Workflow GitHub Actions tự động biên dịch **Android GKI 2.0 Kernel** the
 ### Gói mở rộng `extra_packs` (kiểu WildKernels)
 Cả hai workflow đều có lựa chọn **`extra_packs`** (`none`, `net`, `net+ntsync`, `net+droidspaces`, `net+ntsync+droidspaces`, `ntsync`, `droidspaces`):
 - **`net`** *(mặc định)*: Bật `WireGuard` trong nhân, `TTL/HL target`, `TPROXY`, `IPSet`, `CAKE/FQ`, `CIFS` + `CIFS_XATTR` (chủ động bỏ qua `NF_TABLES` để bảo vệ KMI `struct net` cho module gốc). BBR điều khiển riêng qua `enable_bbr` / preset.
-- **`ntsync`**: Backport driver `CONFIG_NTSYNC=y` từ WildKernels cho giả lập PC Winlator/Wine/Proton (GKI `5.10`–`6.12`).
+- **`ntsync`**: Backport driver `CONFIG_NTSYNC=y` từ WildKernels cho giả lập PC Winlator/Wine/Proton (GKI `5.10`–`6.12`; `android17-6.18` đã có sẵn mainline `drivers/misc/ntsync.c`).
 - **`droidspaces`**: Tích hợp `ravindu644/Droidspaces-OSS` (SYSVIPC kABI fix + namespaces/cgroups/veth/bridge) để chạy Docker / LXC / Linux container native trên Android.
 
 ---
 
-## 4. Hai Workflow chính
+## 4. Bốn Workflow chính
 
 ### 1) Build GKI Kernel (Root + SUSFS + Stealth)
 File: `.github/workflows/build-gki-kernel.yml`
-- Biên dịch nhân GKI chuẩn từ AOSP `https://android.googlesource.com/kernel/common` (7 dòng từ `android12-5.10` đến `android16-6.12`).
+- Biên dịch nhân GKI chuẩn từ AOSP `https://android.googlesource.com/kernel/common` (8 dòng từ `android12-5.10` đến `android17-6.18`).
 - Hỗ trợ chọn `gki_version = auto` kèm `stock_boot_url`: tự đọc chuỗi `Linux version ...` và `os_patch_level` trong `boot.img` gốc để tự chọn đúng dòng GKI và nhánh KMI tháng (`androidXX-X.XX-YYYY-MM`, fallback `-lts`).
 - Xuất ra `*-AnyKernel3.zip`, GKI v4 `boot*.img`, và `*-stock-repacked-boot.img` (nếu có `stock_boot_url`).
 
@@ -88,7 +91,7 @@ File: `.github/workflows/build-custom-source.yml`
   - **`clone_submodules`**: Tự đồng bộ và init submodule an toàn (tự bỏ qua nếu có submodule chết link để không làm fail cả build).
   - **`extra_clone_specs`**: Clone thêm repo phụ (driver/techpack) trực tiếp vào cây kernel theo cú pháp `url[@branch] -> relative/path` (ngăn cách bằng `;`, ví dụ: `https://github.com/org/qcacld-3.0.git@main -> drivers/staging/qcacld-3.0`).
   - **Tự gợi ý `defconfig`**: Nếu nhập sai tên `defconfig`, log lỗi sẽ tự liệt kê danh sách file có sẵn trong `arch/arm64/configs/`.
-- Tùy chọn tích hợp đầy đủ **15 Root Management**, **SUSFS**, **NoMount-Suite (`CONFIG_NOMOUNT=y`)**, **Baseband-guard**, **KPM**, **WildKernels Stealth Patches**, **LZ4KD**, **BBR**, **LTO**.
+- Tùy chọn tích hợp đầy đủ **17 Root Management**, **SUSFS**, **NoMount-Suite (`CONFIG_NOMOUNT=y`)**, **Baseband-guard**, **KPM**, **WildKernels Stealth Patches**, **LZ4KD**, **BBR**, **LTO**.
 - Tự động đóng gói ra **`*-AnyKernel3.zip`** (dùng `anykernel_url` riêng nếu nhập, hoặc mặc định dựng trên `osm0sis` `ak3-core.sh` với banner `yet-another-kernel-builder` sạch branding) — không cần `boot.img`.
 - **Ví dụ cấu hình Lenovo Legion Y700 Gen 4 (`elden` / SM8750)**:
   - `kernel_source_url`: `https://github.com/turbo-boo/android_kernel_lenovo_sm8750.git`
@@ -96,7 +99,11 @@ File: `.github/workflows/build-custom-source.yml`
   - `defconfig`: `gki_defconfig vendor/sun_perf.config`
   - `gki_series`: `android15-6.6`
 
-### 3) Clear GitHub Actions Cache
+### 3) Repack NoMount-Suite Module (Custom Netlink Proto)
+File: `.github/workflows/repack-nomount-proto.yml`
+- Đóng gói nhanh (~30 giây) module **`00_NoMount-Module-vX.Y.Z-proto<N>.zip`** từ bản phát hành mới nhất của `Bouteillepleine/NoMount-Suite` (hiện tại `v1.4.1`) cho các máy phải đổi cổng Netlink (ví dụ Redmi K60 Ultra dùng `nomount_nl_proto=27`). Tự biên dịch lại `bin/arm64-v8a/nm`, cập nhật `nomount.sha256sums` và xóa dòng `updateJson=` trong `module.prop`.
+
+### 4) Clear GitHub Actions Cache
 File: `.github/workflows/clear-cache.yml`
 - Dọn nhanh cache (`ccache-`, `clang-` hoặc toàn bộ cache) khi chạm giới hạn 10 GB của GitHub Actions hoặc cần build sạch từ đầu.
 
