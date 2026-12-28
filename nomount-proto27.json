@@ -1,0 +1,6 @@
+{
+  "version": "v1.4.1",
+  "versionCode": 104001,
+  "zipUrl": "https://github.com/FeurisPT2/yet-another-kernel-builder/releases/download/nomount-module-v1.4.1-proto27-r3/00_NoMount-Module-v1.4.1-proto27.zip",
+  "changelog": "https://raw.githubusercontent.com/FeurisPT2/yet-another-kernel-builder/updates/nomount-proto27-changelog.md"
+}
